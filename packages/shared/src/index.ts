@@ -3,3 +3,4 @@ export * from './character';
 export * from './errors';
 export * from './world/collision';
 export * from './world/courtyard';
+export * from './world/pathfinding';

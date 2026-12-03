@@ -1,16 +1,23 @@
 import { useFrame, useThree } from '@react-three/fiber';
 import { useEffect, useRef } from 'react';
-import { Vector3 } from 'three';
-import { camera, input, player } from './input';
+import { Plane, Raycaster, Vector2, Vector3 } from 'three';
+import { camera, goTo, input, player } from './input';
 
 /** Looking down at roughly 38°, like the reference shots. */
 const PITCH = 0.66;
 const FOLLOW = 6;
 const YAW_SPEED = 1.8;
 
+/** A press that moves less than this (px) and is released within TAP_MS counts as a click. */
+const TAP_SLOP = 6;
+const TAP_MS = 500;
+
+const GROUND = new Plane(new Vector3(0, 1, 0), 0);
+
 /**
- * Third-person camera orbiting the player. Q/E or dragging turn it, the wheel zooms.
- * Movement is relative to the camera, so "up" always walks away from the viewer.
+ * Third-person camera orbiting the player, and the mouse controls:
+ * left click (or tap) walks there, right-drag or Q/E turns the view, the wheel zooms.
+ * Keyboard movement is camera-relative, so "up" always walks away from the viewer.
  */
 export function CameraRig() {
   const { camera: cam, gl } = useThree();
@@ -20,20 +27,59 @@ export function CameraRig() {
 
   useEffect(() => {
     const el = gl.domElement;
-    let dragging: { x: number; id: number } | null = null;
+    const ray = new Raycaster();
+    const hit = new Vector3();
+    let press: { id: number; x: number; y: number; at: number } | null = null;
+    let turning: { id: number; x: number } | null = null;
+
+    /** Where on the ground the pointer is, or null when it points at the sky. */
+    const groundAt = (clientX: number, clientY: number) => {
+      const r = el.getBoundingClientRect();
+      const ndc = new Vector2(
+        ((clientX - r.left) / r.width) * 2 - 1,
+        -((clientY - r.top) / r.height) * 2 + 1,
+      );
+      ray.setFromCamera(ndc, cam);
+      return ray.ray.intersectPlane(GROUND, hit) ? { x: hit.x, z: hit.z } : null;
+    };
+
     const onDown = (e: PointerEvent) => {
-      if (e.pointerType === 'touch') return; // touch uses the joystick; two-finger later
-      dragging = { x: e.clientX, id: e.pointerId };
-      el.setPointerCapture(e.pointerId);
+      if (!input.enabled) return;
+      if (e.button === 2) {
+        turning = { id: e.pointerId, x: e.clientX };
+        el.setPointerCapture(e.pointerId);
+        el.style.cursor = 'grabbing';
+      } else if (e.button === 0) {
+        press = { id: e.pointerId, x: e.clientX, y: e.clientY, at: performance.now() };
+      }
     };
     const onMove = (e: PointerEvent) => {
-      if (!dragging || e.pointerId !== dragging.id) return;
-      camera.yaw -= (e.clientX - dragging.x) * 0.006;
-      dragging.x = e.clientX;
+      if (turning && e.pointerId === turning.id) {
+        camera.yaw -= (e.clientX - turning.x) * 0.006;
+        turning.x = e.clientX;
+      }
     };
     const onUp = (e: PointerEvent) => {
-      if (dragging?.id === e.pointerId) dragging = null;
+      if (turning?.id === e.pointerId) {
+        turning = null;
+        el.style.cursor = '';
+      }
+      if (press?.id === e.pointerId) {
+        const tap =
+          Math.hypot(e.clientX - press.x, e.clientY - press.y) < TAP_SLOP &&
+          performance.now() - press.at < TAP_MS;
+        press = null;
+        const target = tap ? groundAt(e.clientX, e.clientY) : null;
+        if (target) goTo(target);
+      }
     };
+    const onCancel = (e: PointerEvent) => {
+      if (turning?.id === e.pointerId) turning = null;
+      if (press?.id === e.pointerId) press = null;
+      el.style.cursor = '';
+    };
+    // Right-drag turns the camera, so the browser menu must not pop up.
+    const onContextMenu = (e: MouseEvent) => e.preventDefault();
     const onWheel = (e: WheelEvent) => {
       e.preventDefault();
       camera.distance = Math.min(
@@ -44,17 +90,18 @@ export function CameraRig() {
     el.addEventListener('pointerdown', onDown);
     el.addEventListener('pointermove', onMove);
     el.addEventListener('pointerup', onUp);
-    el.addEventListener('pointercancel', onUp);
+    el.addEventListener('pointercancel', onCancel);
+    el.addEventListener('contextmenu', onContextMenu);
     el.addEventListener('wheel', onWheel, { passive: false });
-    el.style.cursor = 'grab';
     return () => {
       el.removeEventListener('pointerdown', onDown);
       el.removeEventListener('pointermove', onMove);
       el.removeEventListener('pointerup', onUp);
-      el.removeEventListener('pointercancel', onUp);
+      el.removeEventListener('pointercancel', onCancel);
+      el.removeEventListener('contextmenu', onContextMenu);
       el.removeEventListener('wheel', onWheel);
     };
-  }, [gl]);
+  }, [gl, cam]);
 
   useFrame((_, rawDelta) => {
     const dt = Math.min(rawDelta, 0.1);

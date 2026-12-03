@@ -4,6 +4,7 @@ import { Suspense, useEffect, useState } from 'react';
 import { CharacterEditor } from '../character/lazy';
 import { CameraRig } from './CameraRig';
 import { Courtyard } from './Courtyard';
+import { DestinationMarker } from './DestinationMarker';
 import { Hud } from './Hud';
 import { bindKeyboard, input } from './input';
 import { LabelProjector } from './labels';
@@ -47,6 +48,7 @@ export default function World({ user, character }: { user: UserView; character: 
           shadow-bias={-0.0005}
         />
         <Courtyard />
+        <DestinationMarker />
         <Player character={character} />
         <CameraRig />
         <Occlusion />

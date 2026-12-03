@@ -5,12 +5,13 @@ import {
   moveCircle,
   nearbyGate,
   PLAYER_RADIUS,
+  type Vec2,
 } from '@playground/shared';
 import { useFrame } from '@react-three/fiber';
 import { useEffect, useRef } from 'react';
 import type { Group, Mesh } from 'three';
 import { CharacterModel, type CharacterMotion } from '../character/CharacterModel';
-import { camera, player, readMove, useWorldUi } from './input';
+import { camera, cancelRoute, player, readMove, route, useWorldUi } from './input';
 import { setAnchor } from './labels';
 
 const WALK_SPEED = 3.2;
@@ -18,6 +19,61 @@ const RUN_SPEED = 6;
 /** How quickly velocity follows input (1/s): snappy but not instant. */
 const ACCEL = 12;
 const TURN = 12;
+
+/** Waypoint counts as reached within this distance; the final one a little tighter. */
+const WAYPOINT_REACHED = 0.3;
+const ARRIVED = 0.12;
+/** Long routes are run, short ones walked. */
+const RUN_IF_FURTHER_THAN = 12;
+/** Give up on a route if the character makes no headway for this long (s). */
+const STUCK_AFTER = 0.8;
+
+/** Closest the character has come to the current target, and for how long it has not improved. */
+const progress = { target: null as unknown, best: Number.POSITIVE_INFINITY, since: 0 };
+
+/** Direction (unit vector, or zero when done) towards the next click-to-move waypoint. */
+function followRoute(s: { x: number; z: number }, dt: number) {
+  if (progress.target !== route.target) {
+    progress.target = route.target;
+    progress.best = Number.POSITIVE_INFINITY;
+    progress.since = 0;
+  }
+  let wp = route.points[route.index];
+  while (wp) {
+    const last = route.index === route.points.length - 1;
+    const d = Math.hypot(wp.x - s.x, wp.z - s.z);
+    if (d > (last ? ARRIVED : WAYPOINT_REACHED)) break;
+    route.index += 1;
+    wp = route.points[route.index];
+  }
+  if (!wp || !route.target) {
+    cancelRoute();
+    return { x: 0, z: 0, run: false };
+  }
+
+  // Distance still to walk along the route (not as the crow flies: detours around the
+  // pond move away from the target for a while, and that is not being stuck).
+  let left = Math.hypot(wp.x - s.x, wp.z - s.z);
+  for (let i = route.index + 1; i < route.points.length; i++) {
+    const a = route.points[i - 1] as Vec2;
+    const b = route.points[i] as Vec2;
+    left += Math.hypot(b.x - a.x, b.z - a.z);
+  }
+  if (left < progress.best - 0.05) {
+    progress.best = left;
+    progress.since = 0;
+  } else if ((progress.since += dt) > STUCK_AFTER) {
+    cancelRoute();
+    return { x: 0, z: 0, run: false };
+  }
+
+  const dx = wp.x - s.x;
+  const dz = wp.z - s.z;
+  const d = Math.hypot(dx, dz);
+  // Ease off over the last metre so it stops on the spot instead of overshooting.
+  const ease = route.index === route.points.length - 1 ? Math.min(1, d / 1) : 1;
+  return { x: (dx / d) * ease, z: (dz / d) * ease, run: left > RUN_IF_FURTHER_THAN };
+}
 
 /** The local player's character: reads input, moves with collisions, faces where it goes. */
 export function Player({ character }: { character: Character }) {
@@ -48,9 +104,19 @@ export function Player({ character }: { character: Character }) {
     // Camera-relative input → world direction.
     const cos = Math.cos(camera.yaw);
     const sin = Math.sin(camera.yaw);
-    const wx = move.x * cos + move.z * sin;
-    const wz = -move.x * sin + move.z * cos;
-    const top = move.run ? RUN_SPEED : WALK_SPEED;
+    let wx = move.x * cos + move.z * sin;
+    let wz = -move.x * sin + move.z * cos;
+    let top = move.run ? RUN_SPEED : WALK_SPEED;
+
+    if (Math.hypot(wx, wz) > 0.1) {
+      // Keys or the stick take over from a click-to-move route.
+      if (route.target) cancelRoute();
+    } else if (route.target) {
+      const steer = followRoute(s, dt);
+      wx = steer.x;
+      wz = steer.z;
+      top = steer.run ? RUN_SPEED : WALK_SPEED;
+    }
 
     const k = Math.min(1, dt * ACCEL);
     s.vx += (wx * top - s.vx) * k;

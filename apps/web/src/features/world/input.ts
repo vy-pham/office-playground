@@ -1,4 +1,13 @@
-import { COURTYARD_SPAWN, type GateId } from '@playground/shared';
+import {
+  buildNavGrid,
+  COURTYARD,
+  COURTYARD_SPAWN,
+  findPath,
+  type GateId,
+  type NavGrid,
+  PLAYER_RADIUS,
+  type Vec2,
+} from '@playground/shared';
 import { create } from 'zustand';
 
 /**
@@ -29,6 +38,36 @@ export const player = {
   z: COURTYARD_SPAWN.z as number,
 };
 
+/** Click-to-move: the waypoints still ahead, and where the click landed. */
+export const route = {
+  points: [] as Vec2[],
+  index: 0,
+  target: null as Vec2 | null,
+};
+
+let grid: NavGrid | null = null;
+/** Built on first use (a few ms), then reused: the courtyard never changes. */
+const navGrid = () => {
+  grid ??= buildNavGrid(COURTYARD, PLAYER_RADIUS);
+  return grid;
+};
+
+/** Walk to `to` along a path around obstacles. False when there is no way there. */
+export function goTo(to: Vec2): boolean {
+  const path = findPath(navGrid(), player, to);
+  if (!path || path.length === 0) return false;
+  route.points = path;
+  route.index = 0;
+  route.target = path[path.length - 1] as Vec2;
+  return true;
+}
+
+export function cancelRoute() {
+  route.points = [];
+  route.index = 0;
+  route.target = null;
+}
+
 const MOVE_KEYS: Record<string, [number, number]> = {
   KeyW: [0, -1],
   ArrowUp: [0, -1],
@@ -38,6 +77,32 @@ const MOVE_KEYS: Record<string, [number, number]> = {
   ArrowLeft: [-1, 0],
   KeyD: [1, 0],
   ArrowRight: [1, 0],
+};
+
+/**
+ * Some setups report an empty or odd `code` (Vietnamese input methods, remote desktops),
+ * so fall back to the legacy key codes.
+ */
+const KEY_CODES: Record<number, string> = {
+  87: 'KeyW',
+  65: 'KeyA',
+  83: 'KeyS',
+  68: 'KeyD',
+  81: 'KeyQ',
+  69: 'KeyE',
+  16: 'ShiftLeft',
+  37: 'ArrowLeft',
+  38: 'ArrowUp',
+  39: 'ArrowRight',
+  40: 'ArrowDown',
+};
+
+const WATCHED = (code: string) =>
+  code in MOVE_KEYS || code.startsWith('Shift') || code === 'KeyQ' || code === 'KeyE';
+
+const codeOf = (e: KeyboardEvent): string | null => {
+  if (WATCHED(e.code)) return e.code;
+  return KEY_CODES[e.keyCode] ?? null;
 };
 
 /** Movement in camera space: x right, z towards the camera. Length ≤ 1. */
@@ -72,17 +137,15 @@ const isTyping = (target: EventTarget | null) =>
 export function bindKeyboard(): () => void {
   const down = (e: KeyboardEvent) => {
     if (isTyping(e.target) || e.metaKey || e.ctrlKey || e.altKey) return;
-    if (
-      e.code in MOVE_KEYS ||
-      e.code.startsWith('Shift') ||
-      e.code === 'KeyQ' ||
-      e.code === 'KeyE'
-    ) {
-      input.keys.add(e.code);
-      if (e.code.startsWith('Arrow')) e.preventDefault();
-    }
+    const code = codeOf(e);
+    if (!code) return;
+    input.keys.add(code);
+    if (code.startsWith('Arrow')) e.preventDefault();
   };
-  const up = (e: KeyboardEvent) => input.keys.delete(e.code);
+  const up = (e: KeyboardEvent) => {
+    const code = codeOf(e);
+    if (code) input.keys.delete(code);
+  };
   // Releasing a key in another window would leave it "held".
   const clear = () => input.keys.clear();
   window.addEventListener('keydown', down);
@@ -101,5 +164,11 @@ export function bindKeyboard(): () => void {
 /** What the HUD needs to know about the world. */
 export const useWorldUi = create<{ nearGate: GateId | null }>(() => ({ nearGate: null }));
 
-// Development only: lets browser automation read where the player is.
-if (import.meta.env.DEV) Object.assign(window, { __playground: { player, camera, input } });
+if (import.meta.env.DEV) {
+  // Lets browser automation read where the player is.
+  Object.assign(window, { __playground: { player, camera, input, route, goTo } });
+}
+
+// This module holds live state that listeners and the frame loop share. Hot-swapping it
+// would leave the keyboard writing to the old copy, so reload the page instead.
+import.meta.hot?.accept(() => window.location.reload());
