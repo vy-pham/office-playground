@@ -55,7 +55,7 @@ function Ground() {
   return (
     <group>
       <mesh rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
-        <planeGeometry args={[160, 160]} />
+        <planeGeometry args={[240, 240]} />
         <meshStandardMaterial color={WORLD.grass} roughness={1} />
       </mesh>
       <mesh

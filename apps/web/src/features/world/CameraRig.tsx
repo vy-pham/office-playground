@@ -3,8 +3,6 @@ import { useEffect, useRef } from 'react';
 import { Plane, Raycaster, Vector2, Vector3 } from 'three';
 import { camera, goTo, input, player } from './input';
 
-/** Looking down at roughly 38°, like the reference shots. */
-const PITCH = 0.66;
 const FOLLOW = 6;
 const YAW_SPEED = 1.8;
 
@@ -30,7 +28,7 @@ export function CameraRig() {
     const ray = new Raycaster();
     const hit = new Vector3();
     let press: { id: number; x: number; y: number; at: number } | null = null;
-    let turning: { id: number; x: number } | null = null;
+    let turning: { id: number; x: number; y: number } | null = null;
 
     /** Where on the ground the pointer is, or null when it points at the sky. */
     const groundAt = (clientX: number, clientY: number) => {
@@ -46,7 +44,7 @@ export function CameraRig() {
     const onDown = (e: PointerEvent) => {
       if (!input.enabled) return;
       if (e.button === 2) {
-        turning = { id: e.pointerId, x: e.clientX };
+        turning = { id: e.pointerId, x: e.clientX, y: e.clientY };
         el.setPointerCapture(e.pointerId);
         el.style.cursor = 'grabbing';
       } else if (e.button === 0) {
@@ -56,7 +54,13 @@ export function CameraRig() {
     const onMove = (e: PointerEvent) => {
       if (turning && e.pointerId === turning.id) {
         camera.yaw -= (e.clientX - turning.x) * 0.006;
+        // Dragging up tilts the view up towards the sky.
+        camera.pitch = Math.min(
+          camera.maxPitch,
+          Math.max(camera.minPitch, camera.pitch + (e.clientY - turning.y) * 0.004),
+        );
         turning.x = e.clientX;
+        turning.y = e.clientY;
       }
     };
     const onUp = (e: PointerEvent) => {
@@ -109,10 +113,10 @@ export function CameraRig() {
       if (input.keys.has('KeyQ')) camera.yaw += YAW_SPEED * dt;
       if (input.keys.has('KeyE')) camera.yaw -= YAW_SPEED * dt;
     }
-    const horizontal = Math.cos(PITCH) * camera.distance;
+    const horizontal = Math.cos(camera.pitch) * camera.distance;
     desired.current.set(
       player.x + Math.sin(camera.yaw) * horizontal,
-      1 + Math.sin(PITCH) * camera.distance,
+      1 + Math.sin(camera.pitch) * camera.distance,
       player.z + Math.cos(camera.yaw) * horizontal,
     );
     const k = 1 - Math.exp(-FOLLOW * dt);

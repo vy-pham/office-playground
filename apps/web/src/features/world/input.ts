@@ -27,6 +27,10 @@ export const input = {
 /** Camera orbit around the player. */
 export const camera = {
   yaw: 0,
+  /** Look-down angle (rad). Lower it with a right-drag to see the sky. */
+  pitch: 0.66,
+  minPitch: 0.08,
+  maxPitch: 1.2,
   distance: 13,
   minDistance: 7,
   maxDistance: 20,
@@ -166,7 +170,8 @@ export const useWorldUi = create<{ nearGate: GateId | null }>(() => ({ nearGate:
 
 if (import.meta.env.DEV) {
   // Lets browser automation read where the player is.
-  Object.assign(window, { __playground: { player, camera, input, route, goTo } });
+  const w = window as unknown as { __playground?: Record<string, unknown> };
+  w.__playground = { ...w.__playground, player, camera, input, route, goTo };
 }
 
 // This module holds live state that listeners and the frame loop share. Hot-swapping it

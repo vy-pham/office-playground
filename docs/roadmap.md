@@ -22,6 +22,7 @@
 - [x] **M0: Nền + đăng nhập.** Monorepo, đăng nhập bằng mã email, đặt tên, VI/EN, Postgres/PGlite, test.
 - [x] **M1: Tạo nhân vật.** Nhân vật chibi dựng từ khối cơ bản (`CharacterModel`), mặt vẽ bằng canvas texture, chớp mắt; màn tạo/đổi nhân vật có xem trước xoay được, Randomise; lưu ở bảng `characters` (JSONB, server kiểm tra bằng zod).
 - [x] **M2: Đi dạo một mình.** Sân chính (bản đồ là dữ liệu trong `packages/shared/src/world`: đình, hồ sen, cổng, đèn đá, ghế, bảng tin, rừng cây), WASD / phím mũi tên / joystick, Shift chạy, va chạm có trượt, camera đi theo (Q/E, kéo chuột, cuộn để zoom), cây che thì mờ đi, biển cổng "Sắp mở".
+- [x] **M2.1: Click để đi + ngày/đêm.** Click chuột trái/chạm để đi (A* trên lưới 0,5 m, làm mượt đường), chuột phải xoay/ngẩng camera. Trời theo giờ thật: vị trí mặt trời/mặt trăng, pha trăng, mọc/lặn tính thiên văn; bóng đổ theo hướng mặt trời/trăng; sao, đèn lồng sáng ban đêm; `?time=` / `?speed=` để xem thử.
 - [ ] **M3: Multiplayer.** Colyseus room cho từng khu, thấy nhau di chuyển (nội suy), tên trên đầu, bong bóng "Say", chat theo khu, danh sách People.
 - [ ] **M4: Ghế & trạng thái.** Ngồi / đứng dậy, ghế trống / có người, trạng thái Working / Focus / Taking a break.
 - [ ] **M5: Hiên trà.** Pha trà, pha cà phê phin, uống (có thời gian và animation, đồng bộ cho mọi người thấy).

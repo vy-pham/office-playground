@@ -11,6 +11,7 @@ import { LabelProjector } from './labels';
 import { Occlusion } from './Occlusion';
 import { Player } from './Player';
 import { WORLD } from './props/palette';
+import { Sky } from './sky/Sky';
 import { WorldLabels } from './WorldLabels';
 
 /** The main courtyard: 3D scene, your character, and the HUD on top. */
@@ -32,21 +33,9 @@ export default function World({ user, character }: { user: UserView; character: 
         gl={{ antialias: true }}
       >
         <color attach="background" args={[WORLD.sky]} />
-        <fog attach="fog" args={[WORLD.sky, 32, 75]} />
-        <hemisphereLight args={['#f6f3e6', '#7d8f68', 1.25]} />
-        <directionalLight
-          position={[14, 22, 10]}
-          intensity={1.7}
-          castShadow
-          shadow-mapSize={[2048, 2048]}
-          shadow-camera-left={-30}
-          shadow-camera-right={30}
-          shadow-camera-top={30}
-          shadow-camera-bottom={-30}
-          shadow-camera-near={1}
-          shadow-camera-far={70}
-          shadow-bias={-0.0005}
-        />
+        {/* Colours of both are driven by <Sky> from the real time of day. */}
+        <fog attach="fog" args={[WORLD.sky, 30, 64]} />
+        <Sky />
         <Courtyard />
         <DestinationMarker />
         <Player character={character} />

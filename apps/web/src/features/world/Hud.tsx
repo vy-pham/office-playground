@@ -1,4 +1,4 @@
-import type { UserView } from '@playground/shared';
+import { moonIllumination, moonPhaseName, sunTimes, type UserView } from '@playground/shared';
 import { useEffect, useState } from 'react';
 import { LanguageSwitch } from '../../components/LanguageSwitch';
 import { Button, Glass } from '../../components/ui';
@@ -8,6 +8,7 @@ import { APP_NAME } from '../../lib/config';
 import { api } from '../../stores/session';
 import { useWorldUi } from './input';
 import { Joystick } from './Joystick';
+import { timeIsOverridden, WORLD_LOCATION, worldNow } from './sky/worldTime';
 
 const coarsePointer = () =>
   typeof window !== 'undefined' && window.matchMedia('(pointer: coarse)').matches;
@@ -75,7 +76,8 @@ export function Hud({ user, onEditCharacter }: { user: UserView; onEditCharacter
 function Greeting({ name }: { name: string }) {
   const t = useT();
   const locale = useLocale((s) => s.locale);
-  const now = new Date();
+  const now = useWorldClock();
+  const tag = locale === 'vi' ? 'vi-VN' : 'en-GB';
   const hour = now.getHours();
   const greeting =
     hour < 12
@@ -83,16 +85,22 @@ function Greeting({ name }: { name: string }) {
       : hour < 18
         ? 'home.greeting.afternoon'
         : 'home.greeting.evening';
-  const date = now.toLocaleDateString(locale === 'vi' ? 'vi-VN' : 'en-GB', {
-    weekday: 'long',
-    day: 'numeric',
-    month: 'long',
-  });
+  const date = now.toLocaleDateString(tag, { weekday: 'long', day: 'numeric', month: 'long' });
+  const hm = (d: Date) => d.toLocaleTimeString(tag, { hour: '2-digit', minute: '2-digit' });
+  const times = sunTimes(now, WORLD_LOCATION.lat, WORLD_LOCATION.lng);
+  const isNight = now < times.sunrise || now > times.sunset;
+  const moon = moonIllumination(now);
+
   return (
     <Glass className="pointer-events-auto max-w-md animate-rise px-5 py-4">
       <p className="flex items-center gap-2 font-medium text-muted-dark text-sm">
         <span className="inline-block size-2.5 rounded-full border-2 border-moss" />
         {APP_NAME}
+        {timeIsOverridden && (
+          <span className="rounded-full bg-ginkgo/40 px-2 py-0.5 text-ink text-xs">
+            {t('sky.preview')}
+          </span>
+        )}
       </p>
       <h1 className="mt-1 font-semibold text-xl tracking-tight sm:text-2xl">
         {t(greeting, { name })}
@@ -100,6 +108,56 @@ function Greeting({ name }: { name: string }) {
       <p className="mt-0.5 text-muted-dark text-sm">
         <span className="capitalize">{date}</span> · {t('world.area.courtyard')}
       </p>
+      <p className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-ink/80 text-sm">
+        <span className="font-semibold text-ink tabular-nums">{hm(now)}</span>
+        <span className="flex items-center gap-1.5">
+          <SunIcon />
+          {t('sky.sunrise', { time: hm(times.sunrise) })} ·{' '}
+          {t('sky.sunset', { time: hm(times.sunset) })}
+        </span>
+        {isNight && (
+          <span className="flex items-center gap-1.5">
+            <MoonIcon />
+            {t(`sky.moon.${moonPhaseName(moon.phase)}` as MessageKey)} ·{' '}
+            {Math.round(moon.fraction * 100)}%
+          </span>
+        )}
+      </p>
     </Glass>
+  );
+}
+
+/** Re-renders as the world clock moves: every 20 s live, faster when time is sped up. */
+function useWorldClock() {
+  const [now, setNow] = useState(worldNow);
+  useEffect(() => {
+    const id = setInterval(() => setNow(worldNow()), timeIsOverridden ? 1000 : 20_000);
+    return () => clearInterval(id);
+  }, []);
+  return now;
+}
+
+function SunIcon() {
+  return (
+    <svg
+      aria-hidden
+      viewBox="0 0 24 24"
+      className="size-4 text-ginkgo"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+    >
+      <circle cx="12" cy="12" r="4" fill="currentColor" />
+      <path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" />
+    </svg>
+  );
+}
+
+function MoonIcon() {
+  return (
+    <svg aria-hidden viewBox="0 0 24 24" className="size-4 text-muted-dark" fill="currentColor">
+      <path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5Z" />
+    </svg>
   );
 }

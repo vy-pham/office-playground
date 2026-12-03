@@ -1,4 +1,9 @@
 import type { Prop } from '@playground/shared';
+import { useFrame } from '@react-three/fiber';
+import { useRef } from 'react';
+import type { Group } from 'three';
+import { lanternGlow } from '../sky/lanternGlow';
+import { worldNow } from '../sky/worldTime';
 import { WORLD } from './palette';
 
 /** Low-poly material: flat shading gives the faceted look. */
@@ -73,7 +78,7 @@ export function Lantern({ x, z }: PropOf<'lantern'>) {
       </mesh>
       <mesh position={[0, 0.95, 0]}>
         <boxGeometry args={[0.38, 0.16, 0.2]} />
-        <Flat color={WORLD.lantern} emissive={WORLD.lantern} emissiveIntensity={0.6} />
+        <primitive object={lanternGlow} attach="material" />
       </mesh>
       <mesh position={[0, 1.22, 0]} rotation={[0, Math.PI / 4, 0]} castShadow>
         <coneGeometry args={[0.38, 0.26, 4]} />
@@ -147,8 +152,18 @@ export function NoticeBoard({ x, z }: PropOf<'board'>) {
   );
 }
 
-/** A post clock. */
+/** A post clock that shows the world time. */
 export function Clock({ x, z }: PropOf<'clock'>) {
+  const hourHand = useRef<Group>(null);
+  const minuteHand = useRef<Group>(null);
+  useFrame(() => {
+    const now = worldNow();
+    const minutes = now.getMinutes() + now.getSeconds() / 60;
+    const hours = (now.getHours() % 12) + minutes / 60;
+    // The face looks along +z; clockwise seen from the front is −z rotation.
+    if (hourHand.current) hourHand.current.rotation.z = -(hours / 12) * Math.PI * 2;
+    if (minuteHand.current) minuteHand.current.rotation.z = -(minutes / 60) * Math.PI * 2;
+  });
   return (
     <group position={[x, 0, z]} userData={{ fadeable: true }}>
       <mesh position={[0, 0.9, 0]} castShadow>
@@ -163,14 +178,19 @@ export function Clock({ x, z }: PropOf<'clock'>) {
         <cylinderGeometry args={[0.22, 0.22, 0.02, 16]} />
         <meshStandardMaterial color="#f4efe0" />
       </mesh>
-      <mesh position={[0, 2.13, 0.22]}>
-        <boxGeometry args={[0.025, 0.14, 0.01]} />
-        <meshStandardMaterial color="#2b211c" />
-      </mesh>
-      <mesh position={[0.05, 2.08, 0.22]} rotation={[0, 0, -Math.PI / 2.6]}>
-        <boxGeometry args={[0.02, 0.1, 0.01]} />
-        <meshStandardMaterial color="#2b211c" />
-      </mesh>
+      {/* Hands pivot at the centre of the face. */}
+      <group ref={minuteHand} position={[0, 2.08, 0.22]}>
+        <mesh position={[0, 0.08, 0]}>
+          <boxGeometry args={[0.02, 0.16, 0.01]} />
+          <meshStandardMaterial color="#2b211c" />
+        </mesh>
+      </group>
+      <group ref={hourHand} position={[0, 2.08, 0.226]}>
+        <mesh position={[0, 0.05, 0]}>
+          <boxGeometry args={[0.028, 0.1, 0.01]} />
+          <meshStandardMaterial color="#2b211c" />
+        </mesh>
+      </group>
       <mesh position={[0, 2.55, 0]} rotation={[0, Math.PI / 4, 0]} castShadow>
         <coneGeometry args={[0.5, 0.3, 4]} />
         <Flat color={WORLD.roof} />
@@ -227,7 +247,7 @@ export function Gate({ x, z, rot, width, id }: PropOf<'gate'>) {
           </mesh>
           <mesh position={[dx * 0.72, h - 0.55, 0.22]}>
             <sphereGeometry args={[0.16, 8, 6]} />
-            <Flat color={WORLD.lantern} emissive={WORLD.lantern} emissiveIntensity={0.5} />
+            <primitive object={lanternGlow} attach="material" />
           </mesh>
         </group>
       ))}

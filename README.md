@@ -2,7 +2,7 @@
 
 Không gian 3D low-poly trên trình duyệt (và app mobile) cho đồng nghiệp làm việc remote: tạo nhân vật, đi dạo trong khu vườn, ngồi uống trà, câu cá, trò chuyện.
 
-Hiện có: **đăng nhập / đăng ký bằng mã gửi qua email**, đặt tên hiển thị, **tạo nhân vật 3D** (da, mắt, lông mày, miệng, râu, tóc, trang phục, phụ kiện), **đi dạo trong sân chính** (WASD / phím mũi tên, Shift chạy, Q/E hoặc kéo chuột xoay camera, joystick trên điện thoại), song ngữ VI/EN. Lộ trình các phần tiếp theo ở [docs/roadmap.md](docs/roadmap.md).
+Hiện có: **đăng nhập / đăng ký bằng mã gửi qua email**, đặt tên hiển thị, **tạo nhân vật 3D** (da, mắt, lông mày, miệng, râu, tóc, trang phục, phụ kiện), **đi dạo trong sân chính** (click chuột trái để đi tới, tự tìm đường; giữ chuột phải để xoay/ngẩng camera; WASD / phím mũi tên, Shift chạy; chạm hoặc joystick trên điện thoại), **ngày/đêm theo giờ thật**, song ngữ VI/EN. Lộ trình các phần tiếp theo ở [docs/roadmap.md](docs/roadmap.md).
 
 ## Cấu trúc
 
@@ -43,6 +43,14 @@ pnpm dev
 ```
 
 Server tự dùng PGlite (Postgres nhúng, dữ liệu nằm trong bộ nhớ và mất khi tắt) và **in mã đăng nhập ra log** của server. Muốn giữ dữ liệu thì đặt `PGLITE_DIR=.data/pglite`.
+
+## Ngày và đêm
+
+Bầu trời chạy theo **giờ thật**: vị trí mặt trời, mặt trăng (cả pha trăng), giờ mọc/lặn được tính thiên văn cho một địa điểm chung của văn phòng (mặc định TP.HCM). Ánh sáng và bóng đổ theo hướng mặt trời; ban đêm là ánh trăng, sao và đèn lồng.
+
+- Đổi địa điểm: / (trong ).
+- Xem thử giờ khác: thêm vào URL hoặc ; tua nhanh: (10 phút trời mỗi giây).
+- Ngẩng lên ngắm trời: giữ chuột phải và kéo lên.
 
 ## Lệnh thường dùng
 

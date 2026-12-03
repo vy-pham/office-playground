@@ -56,6 +56,8 @@ export function Occlusion() {
         const mesh = o as Mesh;
         if (!mesh.isMesh) return;
         const m = mesh.material as Material;
+        // Shared materials (lantern glow) would fade every copy at once.
+        if (m.userData.noFade) return;
         const transparent = next < 1;
         if (m.transparent !== transparent) {
           m.transparent = transparent;

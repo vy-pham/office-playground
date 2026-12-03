@@ -62,9 +62,12 @@ function followRoute(s: { x: number; z: number }, dt: number) {
   if (left < progress.best - 0.05) {
     progress.best = left;
     progress.since = 0;
-  } else if ((progress.since += dt) > STUCK_AFTER) {
-    cancelRoute();
-    return { x: 0, z: 0, run: false };
+  } else {
+    progress.since += dt;
+    if (progress.since > STUCK_AFTER) {
+      cancelRoute();
+      return { x: 0, z: 0, run: false };
+    }
   }
 
   const dx = wp.x - s.x;
