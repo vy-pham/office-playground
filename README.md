@@ -2,14 +2,14 @@
 
 Không gian 3D low-poly trên trình duyệt (và app mobile) cho đồng nghiệp làm việc remote: tạo nhân vật, đi dạo trong khu vườn, ngồi uống trà, câu cá, trò chuyện.
 
-Hiện có: **đăng nhập / đăng ký bằng mã gửi qua email**, đặt tên hiển thị, song ngữ VI/EN. Lộ trình các phần tiếp theo ở [docs/roadmap.md](docs/roadmap.md).
+Hiện có: **đăng nhập / đăng ký bằng mã gửi qua email**, đặt tên hiển thị, **tạo nhân vật 3D** (da, mắt, lông mày, miệng, râu, tóc, trang phục, phụ kiện), song ngữ VI/EN. Lộ trình các phần tiếp theo ở [docs/roadmap.md](docs/roadmap.md).
 
 ## Cấu trúc
 
 ```
 apps/
   server/    API: Node + Express 5, Drizzle ORM, PostgreSQL (PGlite khi không có Postgres)
-  web/       Vite + React 19 + Tailwind 4
+  web/       Vite + React 19 + Tailwind 4, React Three Fiber (3D)
 packages/
   shared/    Schema (zod) và kiểu dữ liệu dùng chung giữa client và server
 infra/       docker-compose: Postgres + Mailpit
@@ -46,15 +46,15 @@ Server tự dùng PGlite (Postgres nhúng, dữ liệu nằm trong bộ nhớ v�
 
 ## Lệnh thường dùng
 
-| Lệnh | Việc |
-|---|---|
-| `pnpm dev` | Chạy API + web |
-| `pnpm test` | Test (server dùng PGlite, không cần Docker) |
-| `pnpm typecheck` | Kiểm tra kiểu |
-| `pnpm lint` / `pnpm format` | Biome |
-| `pnpm build` | Build production |
-| `pnpm db:generate` | Sinh migration sau khi sửa `apps/server/src/db/schema.ts` |
-| `pnpm infra:up` / `infra:down` | Bật / tắt Postgres + Mailpit |
+| Lệnh                           | Việc                                                      |
+| ------------------------------ | --------------------------------------------------------- |
+| `pnpm dev`                     | Chạy API + web                                            |
+| `pnpm test`                    | Test (server dùng PGlite, không cần Docker)               |
+| `pnpm typecheck`               | Kiểm tra kiểu                                             |
+| `pnpm lint` / `pnpm format`    | Biome                                                     |
+| `pnpm build`                   | Build production                                          |
+| `pnpm db:generate`             | Sinh migration sau khi sửa `apps/server/src/db/schema.ts` |
+| `pnpm infra:up` / `infra:down` | Bật / tắt Postgres + Mailpit                              |
 
 Migration tự chạy khi server khởi động.
 
@@ -65,7 +65,7 @@ Migration tự chạy khi server khởi động.
 3. Gọi API với `Authorization: Bearer <accessToken>`.
 4. `POST /auth/refresh { refreshToken }`: lấy cặp token mới, token cũ bị vô hiệu. Nếu một refresh token đã bị xoay mà vẫn được dùng lại, server thu hồi mọi phiên của user đó.
 5. `POST /auth/logout { refreshToken }`.
-6. `GET /me`, `PATCH /me { displayName?, locale? }`.
+6. `GET /me`, `PATCH /me { displayName?, locale? }`, `PUT /me/character { character }`.
 
 Mã đăng nhập được lưu dạng HMAC, refresh token dạng SHA-256. Web giữ access token trong bộ nhớ và refresh token trong localStorage; app mobile sẽ dùng Keychain/Keystore qua interface `TokenStorage`.
 

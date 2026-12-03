@@ -8,19 +8,19 @@
 
 ## Công nghệ đã chọn
 
-| Phần | Lựa chọn | Lý do |
-|---|---|---|
-| Render 3D | three.js qua **React Three Fiber** + drei | Viết scene bằng component React, cùng hệ với UI |
-| Realtime | **Colyseus** gắn vào server Express hiện tại | Room, đồng bộ state, xác thực bằng access token khi join |
-| DB | PostgreSQL + Drizzle | Dữ liệu quan hệ: nhân vật, túi đồ, cá, bảng xếp hạng; có transaction |
-| Auth | Mã qua email + JWT ngắn hạn + refresh token xoay vòng | Dùng được cho cả web lẫn app mobile |
-| Mobile | Capacitor | Dùng lại gần như toàn bộ code web |
-| Voice (sau) | LiveKit | Nghe theo khoảng cách / theo khu |
+| Phần        | Lựa chọn                                              | Lý do                                                                |
+| ----------- | ----------------------------------------------------- | -------------------------------------------------------------------- |
+| Render 3D   | three.js qua **React Three Fiber** + drei             | Viết scene bằng component React, cùng hệ với UI                      |
+| Realtime    | **Colyseus** gắn vào server Express hiện tại          | Room, đồng bộ state, xác thực bằng access token khi join             |
+| DB          | PostgreSQL + Drizzle                                  | Dữ liệu quan hệ: nhân vật, túi đồ, cá, bảng xếp hạng; có transaction |
+| Auth        | Mã qua email + JWT ngắn hạn + refresh token xoay vòng | Dùng được cho cả web lẫn app mobile                                  |
+| Mobile      | Capacitor                                             | Dùng lại gần như toàn bộ code web                                    |
+| Voice (sau) | LiveKit                                               | Nghe theo khoảng cách / theo khu                                     |
 
 ## Các mốc
 
 - [x] **M0: Nền + đăng nhập.** Monorepo, đăng nhập bằng mã email, đặt tên, VI/EN, Postgres/PGlite, test.
-- [ ] **M1: Tạo nhân vật.** Màn "Change character": xem trước 3D xoay được, chọn da/mặt/tóc/trang phục, nút Randomise, lưu vào `characters` (JSONB).
+- [x] **M1: Tạo nhân vật.** Nhân vật chibi dựng từ khối cơ bản (`CharacterModel`), mặt vẽ bằng canvas texture, chớp mắt; màn tạo/đổi nhân vật có xem trước xoay được, Randomise; lưu ở bảng `characters` (JSONB, server kiểm tra bằng zod).
 - [ ] **M2: Đi dạo một mình.** Scene sân chính, WASD / joystick trên mobile, va chạm, camera đi theo, nhãn khu vực.
 - [ ] **M3: Multiplayer.** Colyseus room cho từng khu, thấy nhau di chuyển (nội suy), tên trên đầu, bong bóng "Say", chat theo khu, danh sách People.
 - [ ] **M4: Ghế & trạng thái.** Ngồi / đứng dậy, ghế trống / có người, trạng thái Working / Focus / Taking a break.

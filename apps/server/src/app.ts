@@ -64,7 +64,7 @@ export function createApp({
     res.json({ ok: true });
   });
   app.use(authRoutes(auth, authLimiter));
-  app.use(usersRoutes(db, authenticate(tokens)));
+  app.use(usersRoutes(db, authenticate(tokens), clock));
 
   app.use(notFound);
   app.use(errorHandler);

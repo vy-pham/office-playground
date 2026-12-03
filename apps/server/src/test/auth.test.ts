@@ -4,28 +4,12 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createApp } from '../app';
 import { loadEnv } from '../config/env';
 import { type Database, openDatabase } from '../db/client';
-import type { Mailer, MailMessage } from '../mail/mailer';
 import {
   CODE_TTL_SECONDS,
   MAX_ATTEMPTS,
   RESEND_COOLDOWN_SECONDS,
 } from '../modules/auth/auth.service';
-
-class FakeMailer implements Mailer {
-  readonly sent: MailMessage[] = [];
-  fail = false;
-  async send(message: MailMessage) {
-    if (this.fail) throw new Error('smtp down');
-    this.sent.push(message);
-  }
-  /** The code in the last email sent to this address. */
-  codeFor(email: string): string {
-    const mail = this.sent.filter((m) => m.to === email).at(-1);
-    const code = mail?.text.match(/\b\d{6}\b/)?.[0];
-    if (!code) throw new Error(`no code sent to ${email}`);
-    return code;
-  }
-}
+import { FakeMailer } from './helpers';
 
 let database: Database;
 let mailer: FakeMailer;

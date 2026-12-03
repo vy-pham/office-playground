@@ -3,12 +3,18 @@ import type { ButtonHTMLAttributes, HTMLAttributes, InputHTMLAttributes, ReactNo
 export const cn = (...classes: Array<string | false | null | undefined>) =>
   classes.filter(Boolean).join(' ');
 
-type Variant = 'primary' | 'outline' | 'ghost' | 'link';
+type Variant = 'primary' | 'dark' | 'outline' | 'ghost' | 'link';
 
 const PILL = 'h-12 rounded-full px-6';
 
+/**
+ * Pass colours through a variant, not `className`: both would set the same utilities
+ * and the stylesheet order, not the class order, decides which wins.
+ */
 const VARIANTS: Record<Variant, string> = {
   primary: `${PILL} bg-cream text-ink hover:bg-white`,
+  /** For light surfaces (over the world). */
+  dark: `${PILL} bg-ink text-cream shadow-lg shadow-ink/20 hover:bg-ink-2`,
   outline: `${PILL} border border-white/15 text-cream hover:bg-white/5`,
   ghost: `${PILL} text-muted hover:text-cream`,
   /** Inline text action, no padding (e.g. "Resend code"). */

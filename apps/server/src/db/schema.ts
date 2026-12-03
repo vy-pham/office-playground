@@ -1,5 +1,6 @@
+import type { Character } from '@playground/shared';
 import { sql } from 'drizzle-orm';
-import { index, integer, pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core';
+import { index, integer, jsonb, pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core';
 
 const timestamptz = (name: string) => timestamp(name, { withTimezone: true, mode: 'date' });
 
@@ -45,5 +46,14 @@ export const refreshTokens = pgTable(
   },
   (t) => [index('refresh_tokens_user_active_idx').on(t.userId).where(sql`${t.revokedAt} is null`)],
 );
+
+/** One character per user. The look is validated by CharacterSchema before it is stored. */
+export const characters = pgTable('characters', {
+  userId: uuid('user_id')
+    .primaryKey()
+    .references(() => users.id, { onDelete: 'cascade' }),
+  appearance: jsonb('appearance').$type<Character>().notNull(),
+  updatedAt: timestamptz('updated_at').notNull().defaultNow(),
+});
 
 export type User = typeof users.$inferSelect;

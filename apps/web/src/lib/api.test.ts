@@ -17,7 +17,14 @@ const auth = (n: number, ttlMs = 15 * 60_000): AuthResponse => ({
   accessToken: `access-${n}`,
   accessTokenExpiresAt: Date.now() + ttlMs,
   refreshToken: `refresh-${n}`,
-  user: { id: 'u1', email: 'a@b.co', displayName: 'A', locale: 'vi', createdAt: '' },
+  user: {
+    id: 'u1',
+    email: 'a@b.co',
+    displayName: 'A',
+    locale: 'vi',
+    character: null,
+    createdAt: '',
+  },
 });
 
 const json = (status: number, body: unknown) =>

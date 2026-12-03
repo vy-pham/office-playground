@@ -1,14 +1,20 @@
-import type { UserView } from '@playground/shared';
+import type { Character, UserView } from '@playground/shared';
+import { Suspense, useState } from 'react';
 import { LanguageSwitch } from '../../components/LanguageSwitch';
-import { Glass } from '../../components/ui';
+import { Button, Glass } from '../../components/ui';
 import { useLocale, useT } from '../../i18n';
 import { APP_NAME } from '../../lib/config';
 import { api } from '../../stores/session';
+import { CharacterEditor, CharacterPreview } from '../character/lazy';
 
-/** Placeholder until the 3D world lands: greeting card + top bar, laid out like the world HUD. */
-export function Home({ user }: { user: UserView }) {
+/**
+ * Placeholder until the 3D world lands: greeting card + top bar laid out like the world HUD,
+ * with your character on a pedestal in the middle.
+ */
+export function Home({ user, character }: { user: UserView; character: Character }) {
   const t = useT();
   const locale = useLocale((s) => s.locale);
+  const [editing, setEditing] = useState(false);
   const now = new Date();
   const hour = now.getHours();
   const greeting =
@@ -24,8 +30,8 @@ export function Home({ user }: { user: UserView }) {
   });
 
   return (
-    <div className="relative min-h-full p-4 sm:p-6">
-      <div className="flex flex-col-reverse gap-4 sm:flex-row sm:items-start sm:justify-between">
+    <div className="relative flex min-h-full flex-col p-4 sm:p-6">
+      <div className="relative z-10 flex flex-col-reverse gap-4 sm:flex-row sm:items-start sm:justify-between">
         <Glass className="max-w-lg animate-rise px-6 py-5">
           <p className="flex items-center gap-2 font-medium text-muted-dark text-sm">
             <span className="inline-block size-2.5 rounded-full border-2 border-moss" />
@@ -41,7 +47,10 @@ export function Home({ user }: { user: UserView }) {
         <Glass className="flex items-center gap-2 self-end rounded-full p-1.5 sm:self-auto">
           <LanguageSwitch />
           <span className="mx-1 h-6 w-px bg-ink/10" />
-          <span className="max-w-40 truncate px-2 font-medium text-sm" title={user.email}>
+          <span
+            className="max-w-28 truncate px-2 sm:max-w-40 font-medium text-sm"
+            title={user.email}
+          >
             {user.displayName}
           </span>
           <button
@@ -53,6 +62,23 @@ export function Home({ user }: { user: UserView }) {
           </button>
         </Glass>
       </div>
+
+      <div className="relative flex flex-1 flex-col items-center justify-end gap-4 pb-6">
+        <div className="h-[min(52svh,520px)] w-full max-w-md">
+          <Suspense fallback={null}>
+            <CharacterPreview character={character} />
+          </Suspense>
+        </div>
+        <Button variant="dark" onClick={() => setEditing(true)}>
+          {t('home.changeCharacter')}
+        </Button>
+      </div>
+
+      {editing && (
+        <Suspense fallback={null}>
+          <CharacterEditor mode="edit" initial={character} onClose={() => setEditing(false)} />
+        </Suspense>
+      )}
     </div>
   );
 }

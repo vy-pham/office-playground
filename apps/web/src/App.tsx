@@ -1,13 +1,15 @@
-import { useEffect } from 'react';
+import { Suspense, useEffect } from 'react';
 import { Backdrop } from './components/Backdrop';
 import { LanguageSwitch } from './components/LanguageSwitch';
 import { Glass } from './components/ui';
 import { ChooseName } from './features/auth/ChooseName';
 import { SignIn } from './features/auth/SignIn';
+import { CharacterEditor } from './features/character/lazy';
 import { Home } from './features/home/Home';
 import { useLocale, useT } from './i18n';
 import { bootSession, useSession } from './stores/session';
 
+/** Signed out → sign in → pick a name → create a character → home. */
 export function App() {
   const t = useT();
   const { status, user } = useSession();
@@ -21,11 +23,22 @@ export function App() {
     document.documentElement.lang = locale;
   }, [locale]);
 
+  if (status === 'signedIn' && user?.displayName && user.character) {
+    return (
+      <>
+        <Backdrop />
+        <Home user={user} character={user.character} />
+      </>
+    );
+  }
+
   if (status === 'signedIn' && user?.displayName) {
     return (
       <>
         <Backdrop />
-        <Home user={user} />
+        <Suspense fallback={<Centered>{t('character.loading')}</Centered>}>
+          <CharacterEditor mode="create" initial={null} />
+        </Suspense>
       </>
     );
   }
@@ -48,5 +61,13 @@ export function App() {
         </main>
       </div>
     </>
+  );
+}
+
+function Centered({ children }: { children: string }) {
+  return (
+    <div className="relative flex min-h-full items-center justify-center text-ink/70">
+      {children}
+    </div>
   );
 }

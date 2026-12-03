@@ -12,7 +12,7 @@ import { hmac, newNumericCode, newOpaqueToken, safeEqualHex, sha256 } from '../.
 import { AppError } from '../../lib/errors';
 import type { Mailer } from '../../mail/mailer';
 import { loginCodeEmail } from '../../mail/templates';
-import { toUserView } from '../users/user-view';
+import { loadUserView } from '../users/user-view';
 import type { TokenService } from './token.service';
 
 export const CODE_TTL_SECONDS = 10 * 60;
@@ -187,11 +187,13 @@ export class AuthService {
       expiresAt: new Date(this.deps.clock().getTime() + REFRESH_TTL_MS),
       userAgent: userAgent?.slice(0, 200) ?? null,
     });
+    const view = await loadUserView(this.deps.db, user.id);
+    if (!view) throw new AppError('UNAUTHORIZED', 'User no longer exists');
     return {
       accessToken: access.token,
       accessTokenExpiresAt: access.expiresAt,
       refreshToken,
-      user: toUserView(user),
+      user: view,
     };
   }
 

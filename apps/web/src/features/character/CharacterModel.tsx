@@ -1,0 +1,402 @@
+import { type Character, HAIR_COLORS, OUTFIT_COLORS, SKIN_TONES } from '@playground/shared';
+import { useFrame } from '@react-three/fiber';
+import { useEffect, useMemo, useRef } from 'react';
+import {
+  CanvasTexture,
+  Color,
+  DoubleSide,
+  type Group,
+  type MeshStandardMaterial,
+  Quaternion,
+  SRGBColorSpace,
+  Vector3,
+} from 'three';
+import { drawFace, FACE_CANVAS } from './faceTexture';
+
+/**
+ * A chibi character built from primitives, so every option is just a prop and no model
+ * files need loading. About 1.6 units tall, feet at y = 0, facing +z.
+ * Reused by the editor preview now and by the world later.
+ */
+
+const HEAD_Y = 1.2;
+const HEAD_R = 0.36;
+const HAIR_R = 0.375;
+
+// The face is drawn on a patch of sphere in front of the head: 120° wide, 60°→140° down.
+const FACE_PHI = { start: Math.PI / 6, length: (2 * Math.PI) / 3 };
+const FACE_THETA = { start: Math.PI / 3, length: (4 * Math.PI) / 9 };
+
+const INK = '#2b211c';
+const STRAW = '#d9c48f';
+
+const shade = (hex: string, amount: number) =>
+  `#${new Color(hex).lerp(new Color(amount > 0 ? '#ffffff' : '#000000'), Math.abs(amount)).getHexString()}`;
+
+function Mat({ color, flat = true }: { color: string; flat?: boolean }) {
+  return <meshStandardMaterial color={color} flatShading={flat} roughness={0.85} />;
+}
+
+export function CharacterModel({
+  character,
+  animate = true,
+}: {
+  character: Character;
+  animate?: boolean;
+}) {
+  const root = useRef<Group>(null);
+  const body = useRef<Group>(null);
+  const faceMat = useRef<MeshStandardMaterial>(null);
+  const blink = useRef({ next: 2.5, until: 0 });
+
+  const skin = SKIN_TONES[character.skin] ?? SKIN_TONES[0];
+  const hair = HAIR_COLORS[character.hairColor] ?? HAIR_COLORS[0];
+  const outfit = OUTFIT_COLORS[character.outfitColor] ?? OUTFIT_COLORS[0];
+
+  const { open, closed } = useFaceTextures(character);
+
+  useFrame(({ clock }) => {
+    if (!animate) return;
+    const t = clock.elapsedTime;
+    if (root.current) root.current.position.y = Math.sin(t * 1.6) * 0.008;
+    if (body.current) body.current.scale.y = 1 + Math.sin(t * 1.6) * 0.012;
+    // Blink every few seconds.
+    const b = blink.current;
+    if (t > b.next) {
+      b.until = t + 0.12;
+      b.next = t + 2.5 + Math.random() * 3;
+    }
+    const map = t < b.until ? closed : open;
+    if (faceMat.current && faceMat.current.map !== map) {
+      faceMat.current.map = map;
+      faceMat.current.needsUpdate = true;
+    }
+  });
+
+  return (
+    <group ref={root}>
+      <group ref={body}>
+        <Outfit kind={character.outfit} color={outfit} />
+        <Arms skin={skin} sleeve={outfit} />
+        <mesh position={[0, 0.9, 0]}>
+          <cylinderGeometry args={[0.08, 0.09, 0.12, 10]} />
+          <Mat color={skin} flat={false} />
+        </mesh>
+      </group>
+
+      <group position={[0, HEAD_Y, 0]}>
+        <mesh>
+          <sphereGeometry args={[HEAD_R, 32, 24]} />
+          <Mat color={skin} flat={false} />
+        </mesh>
+        <mesh>
+          <sphereGeometry
+            args={[
+              HEAD_R * 1.008,
+              32,
+              20,
+              FACE_PHI.start,
+              FACE_PHI.length,
+              FACE_THETA.start,
+              FACE_THETA.length,
+            ]}
+          />
+          <meshStandardMaterial
+            ref={faceMat}
+            map={open}
+            transparent
+            alphaTest={0.05}
+            roughness={0.9}
+            polygonOffset
+            polygonOffsetFactor={-2}
+          />
+        </mesh>
+        <Hair style={character.hairStyle} color={hair} underHat={character.accessory === 'hat'} />
+        <Accessory kind={character.accessory} />
+      </group>
+    </group>
+  );
+}
+
+function useFaceTextures(c: Character) {
+  const { eyes, brows, mouth, facialHair, hairColor } = c;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: redraw only when face fields change
+  const textures = useMemo(() => {
+    const make = (blink: boolean) => {
+      const canvas = document.createElement('canvas');
+      canvas.width = FACE_CANVAS.width;
+      canvas.height = FACE_CANVAS.height;
+      const ctx = canvas.getContext('2d');
+      if (ctx) drawFace(ctx, c, { blink });
+      const texture = new CanvasTexture(canvas);
+      texture.colorSpace = SRGBColorSpace;
+      texture.anisotropy = 4;
+      return texture;
+    };
+    return { open: make(false), closed: make(true) };
+  }, [eyes, brows, mouth, facialHair, hairColor]);
+
+  useEffect(
+    () => () => {
+      textures.open.dispose();
+      textures.closed.dispose();
+    },
+    [textures],
+  );
+  return textures;
+}
+
+function Outfit({ kind, color }: { kind: Character['outfit']; color: string }) {
+  const trousers = shade(color, -0.4);
+  const legs = (
+    <>
+      {[-1, 1].map((side) => (
+        <mesh key={side} position={[side * 0.1, 0.2, 0]}>
+          <capsuleGeometry args={[0.1, 0.2, 4, 10]} />
+          <Mat color={trousers} />
+        </mesh>
+      ))}
+    </>
+  );
+
+  if (kind === 'robe') {
+    return (
+      <>
+        <mesh position={[0, 0.47, 0]}>
+          <cylinderGeometry args={[0.2, 0.36, 0.85, 12]} />
+          <Mat color={color} />
+        </mesh>
+        <mesh position={[0, 0.68, 0]}>
+          <cylinderGeometry args={[0.258, 0.266, 0.07, 12]} />
+          <Mat color={shade(color, 0.45)} />
+        </mesh>
+      </>
+    );
+  }
+
+  if (kind === 'sweater') {
+    return (
+      <>
+        {legs}
+        <mesh position={[0, 0.64, 0]}>
+          <cylinderGeometry args={[0.22, 0.27, 0.48, 12]} />
+          <Mat color={color} />
+        </mesh>
+        <mesh position={[0, 0.56, 0]}>
+          <cylinderGeometry args={[0.25, 0.257, 0.07, 12]} />
+          <Mat color={shade(color, 0.5)} />
+        </mesh>
+        <mesh position={[0, 0.88, 0]} rotation={[Math.PI / 2, 0, 0]}>
+          <torusGeometry args={[0.13, 0.04, 6, 14]} />
+          <Mat color={shade(color, -0.15)} />
+        </mesh>
+      </>
+    );
+  }
+
+  // Coat: flared, with a placket and buttons down the front.
+  const bottom = 0.355;
+  const height = 0.55;
+  const radiusAt = (y: number) => 0.32 - ((y - bottom) / height) * 0.12;
+  return (
+    <>
+      {legs}
+      <mesh position={[0, bottom + height / 2, 0]}>
+        <cylinderGeometry args={[0.2, 0.32, height, 12]} />
+        <Mat color={color} />
+      </mesh>
+      <mesh position={[-0.05, 0.62, radiusAt(0.62) - 0.005]} rotation={[-0.215, 0, 0]}>
+        <boxGeometry args={[0.045, 0.52, 0.02]} />
+        <Mat color={shade(color, -0.3)} />
+      </mesh>
+      {[0.5, 0.64, 0.78].map((y) => (
+        <mesh key={y} position={[0.035, y, radiusAt(y) + 0.004]}>
+          <sphereGeometry args={[0.018, 8, 6]} />
+          <Mat color="#efe6cf" flat={false} />
+        </mesh>
+      ))}
+    </>
+  );
+}
+
+function Arms({ skin, sleeve }: { skin: string; sleeve: string }) {
+  return (
+    <>
+      {[-1, 1].map((side) => (
+        <group key={side}>
+          <mesh position={[side * 0.255, 0.72, 0]} rotation={[0, 0, side * 0.18]}>
+            <capsuleGeometry args={[0.07, 0.24, 4, 10]} />
+            <Mat color={sleeve} />
+          </mesh>
+          <mesh position={[side * 0.29, 0.52, 0.01]}>
+            <sphereGeometry args={[0.064, 12, 10]} />
+            <Mat color={skin} flat={false} />
+          </mesh>
+        </group>
+      ))}
+    </>
+  );
+}
+
+/** Points on the scalp for the spiky style: [theta, phi] pairs. */
+const SPIKES: Array<[number, number]> = [
+  [0.15, 0],
+  [0.55, Math.PI / 2],
+  [0.6, Math.PI / 2 + 0.8],
+  [0.6, Math.PI / 2 - 0.8],
+  [0.65, Math.PI],
+  [0.6, -Math.PI / 2 + 0.7],
+  [0.6, -Math.PI / 2 - 0.7],
+  [0.8, -Math.PI / 2],
+];
+
+function Hair({
+  style,
+  color,
+  underHat,
+}: {
+  style: Character['hairStyle'];
+  color: string;
+  underHat: boolean;
+}) {
+  const spikes = useMemo(
+    () =>
+      SPIKES.map(([theta, phi]) => {
+        // Same convention as SphereGeometry: x = -cos(phi) sin(theta), z = sin(phi) sin(theta).
+        const dir = new Vector3(
+          -Math.cos(phi) * Math.sin(theta),
+          Math.cos(theta),
+          Math.sin(phi) * Math.sin(theta),
+        );
+        const q = new Quaternion().setFromUnitVectors(new Vector3(0, 1, 0), dir);
+        return { position: dir.clone().multiplyScalar(HAIR_R + 0.05), quaternion: q };
+      }),
+    [],
+  );
+
+  if (style === 'bald') return null;
+  const mat = <meshStandardMaterial color={color} flatShading roughness={0.8} side={DoubleSide} />;
+  const fringe = style !== 'spiky';
+  const backTheta = { short: 1.75, bun: 1.9, long: 1.95, bob: 2.1, spiky: 1.6 }[style];
+
+  return (
+    <group scale={style === 'bob' ? [1.07, 1, 1.04] : 1}>
+      {/* Top */}
+      <mesh>
+        <sphereGeometry args={[HAIR_R, 20, 10, 0, Math.PI * 2, 0, 1.15]} />
+        {mat}
+      </mesh>
+      {/* Back and sides, stopping just outside the face */}
+      <mesh>
+        <sphereGeometry
+          args={[HAIR_R - 0.002, 20, 14, Math.PI - 0.4, Math.PI + 0.8, 0, backTheta]}
+        />
+        {mat}
+      </mesh>
+      {fringe && (
+        <mesh>
+          <sphereGeometry
+            args={[HAIR_R + 0.004, 20, 6, FACE_PHI.start - 0.1, FACE_PHI.length + 0.2, 0.5, 0.78]}
+          />
+          {mat}
+        </mesh>
+      )}
+      {style === 'long' && (
+        <mesh position={[0, -0.33, -0.06]}>
+          <cylinderGeometry
+            args={[0.34, 0.37, 0.62, 14, 1, true, Math.PI / 2 + 0.2, Math.PI - 0.4]}
+          />
+          {mat}
+        </mesh>
+      )}
+      {style === 'bun' && !underHat && (
+        <mesh position={[0, 0.34, -0.14]}>
+          <sphereGeometry args={[0.15, 12, 10]} />
+          {mat}
+        </mesh>
+      )}
+      {style === 'spiky' &&
+        !underHat &&
+        spikes.map((s) => (
+          <mesh
+            key={`${s.position.x}-${s.position.z}`}
+            position={s.position}
+            quaternion={s.quaternion}
+          >
+            <coneGeometry args={[0.09, 0.2, 5]} />
+            {mat}
+          </mesh>
+        ))}
+    </group>
+  );
+}
+
+function Accessory({ kind }: { kind: Character['accessory'] }) {
+  switch (kind) {
+    case 'headphones':
+      return (
+        <group>
+          <mesh>
+            <torusGeometry args={[0.405, 0.028, 8, 28, Math.PI]} />
+            <Mat color="#3a3d40" />
+          </mesh>
+          {[-1, 1].map((side) => (
+            <mesh key={side} position={[side * 0.39, -0.03, 0]} rotation={[0, 0, Math.PI / 2]}>
+              <cylinderGeometry args={[0.115, 0.115, 0.09, 14]} />
+              <Mat color="#b5452f" />
+            </mesh>
+          ))}
+        </group>
+      );
+    case 'glasses':
+      return (
+        <group>
+          {[-1, 1].map((side) => (
+            <mesh key={side} position={[side * 0.104, -0.05, 0.368]} rotation={[0, side * 0.27, 0]}>
+              <torusGeometry args={[0.072, 0.012, 6, 20]} />
+              <Mat color={INK} flat={false} />
+            </mesh>
+          ))}
+          <mesh position={[0, -0.04, 0.382]} rotation={[0, 0, Math.PI / 2]}>
+            <cylinderGeometry args={[0.01, 0.01, 0.07, 6]} />
+            <Mat color={INK} flat={false} />
+          </mesh>
+        </group>
+      );
+    case 'hat':
+      // Nón lá: a wide, shallow cone.
+      return (
+        <group position={[0, 0.36, 0]}>
+          <mesh>
+            <coneGeometry args={[0.64, 0.34, 20, 1]} />
+            <Mat color={STRAW} />
+          </mesh>
+          {/* Torus is built upright (XY plane); lay the rim flat. */}
+          <mesh position={[0, -0.165, 0]} rotation={[Math.PI / 2, 0, 0]}>
+            <torusGeometry args={[0.63, 0.012, 4, 32]} />
+            <Mat color={shade(STRAW, -0.2)} />
+          </mesh>
+        </group>
+      );
+    case 'flower':
+      return (
+        <group position={[0.27, 0.23, 0.16]} rotation={[0, 0.9, 0.3]}>
+          {[0, 1, 2, 3, 4].map((i) => {
+            const a = (i / 5) * Math.PI * 2;
+            return (
+              <mesh key={i} position={[Math.cos(a) * 0.05, Math.sin(a) * 0.05, 0]}>
+                <sphereGeometry args={[0.04, 8, 6]} />
+                <Mat color="#eab3bf" />
+              </mesh>
+            );
+          })}
+          <mesh position={[0, 0, 0.02]}>
+            <sphereGeometry args={[0.03, 8, 6]} />
+            <Mat color="#e6c45a" />
+          </mesh>
+        </group>
+      );
+    default:
+      return null;
+  }
+}
