@@ -48,8 +48,8 @@ Server tự dùng PGlite (Postgres nhúng, dữ liệu nằm trong bộ nhớ v�
 
 Bầu trời chạy theo **giờ thật**: vị trí mặt trời, mặt trăng (cả pha trăng), giờ mọc/lặn được tính thiên văn cho một địa điểm chung của văn phòng (mặc định TP.HCM). Ánh sáng và bóng đổ theo hướng mặt trời; ban đêm là ánh trăng, sao và đèn lồng.
 
-- Đổi địa điểm: / (trong ).
-- Xem thử giờ khác: thêm vào URL hoặc ; tua nhanh: (10 phút trời mỗi giây).
+- Đổi địa điểm: `VITE_WORLD_LATITUDE` / `VITE_WORLD_LONGITUDE` (trong `apps/web/.env`).
+- Xem thử giờ khác: thêm vào URL `?time=18:30` hoặc `?time=2026-12-24T21:00`; tua nhanh: `&speed=600` (10 phút trời mỗi giây).
 - Ngẩng lên ngắm trời: giữ chuột phải và kéo lên.
 
 ## Lệnh thường dùng
