@@ -1,0 +1,49 @@
+import { sql } from 'drizzle-orm';
+import { index, integer, pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core';
+
+const timestamptz = (name: string) => timestamp(name, { withTimezone: true, mode: 'date' });
+
+export const users = pgTable('users', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  /** Always lower-case. */
+  email: text('email').notNull().unique(),
+  /** null until onboarding is done. */
+  displayName: text('display_name'),
+  locale: text('locale', { enum: ['vi', 'en'] })
+    .notNull()
+    .default('vi'),
+  createdAt: timestamptz('created_at').notNull().defaultNow(),
+  lastLoginAt: timestamptz('last_login_at'),
+});
+
+/** The one pending login code per email. Only a keyed hash of the code is stored. */
+export const loginCodes = pgTable('login_codes', {
+  email: text('email').primaryKey(),
+  codeHash: text('code_hash').notNull(),
+  expiresAt: timestamptz('expires_at').notNull(),
+  /** Wrong guesses so far. */
+  attempts: integer('attempts').notNull().default(0),
+  sentAt: timestamptz('sent_at').notNull(),
+  /** Start of the current hourly sending window, and how many codes were sent in it. */
+  windowStartedAt: timestamptz('window_started_at').notNull(),
+  sendCount: integer('send_count').notNull().default(1),
+});
+
+/** Opaque refresh tokens (SHA-256 hashed). Rotated on every use. */
+export const refreshTokens = pgTable(
+  'refresh_tokens',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    tokenHash: text('token_hash').notNull().unique(),
+    expiresAt: timestamptz('expires_at').notNull(),
+    revokedAt: timestamptz('revoked_at'),
+    userAgent: text('user_agent'),
+    createdAt: timestamptz('created_at').notNull().defaultNow(),
+  },
+  (t) => [index('refresh_tokens_user_active_idx').on(t.userId).where(sql`${t.revokedAt} is null`)],
+);
+
+export type User = typeof users.$inferSelect;

@@ -1,0 +1,37 @@
+# Lộ trình
+
+## Định hướng
+
+- **Thế giới 3D low-poly**, camera nhìn chéo từ trên xuống, nhân vật chibi dựng từ khối cơ bản (không cần file model) nên dễ tuỳ biến: da, mắt, lông mày, miệng, râu, tóc, áo, phụ kiện.
+- Khu vực theo chủ đề vườn Việt: sân chính, hiên trà, bên hồ sen, thư phòng, vườn tre. Mỗi khu là một "phòng" realtime riêng.
+- Chạy trên browser; app iOS/Android đóng gói chính web app bằng **Capacitor**.
+
+## Công nghệ đã chọn
+
+| Phần | Lựa chọn | Lý do |
+|---|---|---|
+| Render 3D | three.js qua **React Three Fiber** + drei | Viết scene bằng component React, cùng hệ với UI |
+| Realtime | **Colyseus** gắn vào server Express hiện tại | Room, đồng bộ state, xác thực bằng access token khi join |
+| DB | PostgreSQL + Drizzle | Dữ liệu quan hệ: nhân vật, túi đồ, cá, bảng xếp hạng; có transaction |
+| Auth | Mã qua email + JWT ngắn hạn + refresh token xoay vòng | Dùng được cho cả web lẫn app mobile |
+| Mobile | Capacitor | Dùng lại gần như toàn bộ code web |
+| Voice (sau) | LiveKit | Nghe theo khoảng cách / theo khu |
+
+## Các mốc
+
+- [x] **M0: Nền + đăng nhập.** Monorepo, đăng nhập bằng mã email, đặt tên, VI/EN, Postgres/PGlite, test.
+- [ ] **M1: Tạo nhân vật.** Màn "Change character": xem trước 3D xoay được, chọn da/mặt/tóc/trang phục, nút Randomise, lưu vào `characters` (JSONB).
+- [ ] **M2: Đi dạo một mình.** Scene sân chính, WASD / joystick trên mobile, va chạm, camera đi theo, nhãn khu vực.
+- [ ] **M3: Multiplayer.** Colyseus room cho từng khu, thấy nhau di chuyển (nội suy), tên trên đầu, bong bóng "Say", chat theo khu, danh sách People.
+- [ ] **M4: Ghế & trạng thái.** Ngồi / đứng dậy, ghế trống / có người, trạng thái Working / Focus / Taking a break.
+- [ ] **M5: Hiên trà.** Pha trà, pha cà phê phin, uống (có thời gian và animation, đồng bộ cho mọi người thấy).
+- [ ] **M6: Hồ sen.** Câu cá (mini-game canh thời điểm), túi đồ, thả cá về hồ, bảng xếp hạng.
+- [ ] **M7: Tiện ích.** Fortunes (xin quẻ), Board (bảng ghim), Clock, Map, Sounds (âm thanh nền), Shortcuts.
+- [ ] **M8: Mobile.** Đóng gói Capacitor, lưu token an toàn, push notification.
+- [ ] **M9: Voice** theo khu bằng LiveKit.
+
+## Nguyên tắc
+
+- Server quyết định mọi tương tác (ai ngồi ghế nào, câu được cá gì); client chỉ gửi ý định và hiển thị.
+- Vị trí và trạng thái tức thời nằm trong bộ nhớ của room; DB chỉ lưu kết quả lâu dài.
+- Interactable định nghĩa bằng dữ liệu (vị trí, loại, hành động) để thêm hoạt động mới mà không phải sửa engine.

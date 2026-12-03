@@ -1,0 +1,65 @@
+@import "tailwindcss";
+@import "@fontsource/be-vietnam-pro/400.css";
+@import "@fontsource/be-vietnam-pro/500.css";
+@import "@fontsource/be-vietnam-pro/600.css";
+@import "@fontsource/be-vietnam-pro/700.css";
+
+@theme {
+  --font-sans: "Be Vietnam Pro", ui-sans-serif, system-ui, sans-serif;
+
+  /* Dark panels (dialogs, sign-in card) */
+  --color-ink: #1c231f;
+  --color-ink-2: #252e28;
+  --color-ink-3: #141a16;
+  /* Light surfaces and text on dark */
+  --color-cream: #eef0e6;
+  --color-paper: #f7f7f0;
+  --color-muted: #9aa59c;
+  --color-muted-dark: #5b6b5f;
+  /* World palette */
+  --color-sage: #c5cfb1;
+  --color-sage-deep: #8fa37c;
+  --color-moss: #5f7a4f;
+  --color-lantern: #b5452f;
+  --color-blossom: #e8a9b5;
+  --color-ginkgo: #e6c45a;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  background-color: var(--color-sage);
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    /* biome-ignore lint/complexity/noImportantStyles: must beat component animations */
+    animation-duration: 0.01ms !important;
+    /* biome-ignore lint/complexity/noImportantStyles: must beat component transitions */
+    transition-duration: 0.01ms !important;
+  }
+}
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.animate-rise {
+  animation: rise 0.35s ease-out both;
+}

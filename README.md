@@ -1,3 +1,77 @@
 # Office Playground
 
-Không gian 2D trên trình duyệt cho đồng nghiệp làm việc remote: tạo nhân vật, đi lại trên bản đồ và tham gia các hoạt động (phòng trà, hồ cá, ...).
+Không gian 3D low-poly trên trình duyệt (và app mobile) cho đồng nghiệp làm việc remote: tạo nhân vật, đi dạo trong khu vườn, ngồi uống trà, câu cá, trò chuyện.
+
+Hiện có: **đăng nhập / đăng ký bằng mã gửi qua email**, đặt tên hiển thị, song ngữ VI/EN. Lộ trình các phần tiếp theo ở [docs/roadmap.md](docs/roadmap.md).
+
+## Cấu trúc
+
+```
+apps/
+  server/    API: Node + Express 5, Drizzle ORM, PostgreSQL (PGlite khi không có Postgres)
+  web/       Vite + React 19 + Tailwind 4
+packages/
+  shared/    Schema (zod) và kiểu dữ liệu dùng chung giữa client và server
+infra/       docker-compose: Postgres + Mailpit
+docs/        Lộ trình, ghi chú thiết kế
+```
+
+## Chạy ở máy local
+
+Yêu cầu: Node ≥ 22.13, pnpm 10. Docker là tuỳ chọn.
+
+```bash
+pnpm install
+```
+
+**Cách 1: đầy đủ với Docker** (Postgres thật, email vào Mailpit)
+
+```bash
+pnpm infra:up
+cp apps/server/.env.example apps/server/.env
+pnpm dev
+```
+
+- Web: http://localhost:5173
+- API: http://localhost:4000 (web gọi qua `/api`, Vite proxy sang)
+- Hộp thư Mailpit (xem mã đăng nhập): http://localhost:8025
+
+**Cách 2: không cần Docker**
+
+```bash
+pnpm dev
+```
+
+Server tự dùng PGlite (Postgres nhúng, dữ liệu nằm trong bộ nhớ và mất khi tắt) và **in mã đăng nhập ra log** của server. Muốn giữ dữ liệu thì đặt `PGLITE_DIR=.data/pglite`.
+
+## Lệnh thường dùng
+
+| Lệnh | Việc |
+|---|---|
+| `pnpm dev` | Chạy API + web |
+| `pnpm test` | Test (server dùng PGlite, không cần Docker) |
+| `pnpm typecheck` | Kiểm tra kiểu |
+| `pnpm lint` / `pnpm format` | Biome |
+| `pnpm build` | Build production |
+| `pnpm db:generate` | Sinh migration sau khi sửa `apps/server/src/db/schema.ts` |
+| `pnpm infra:up` / `infra:down` | Bật / tắt Postgres + Mailpit |
+
+Migration tự chạy khi server khởi động.
+
+## Đăng nhập hoạt động thế nào
+
+1. `POST /auth/request-code { email }`: gửi mã 6 số, hết hạn sau 10 phút. Phải đợi 60 giây mới được gửi lại, mỗi email tối đa 5 mã/giờ. Câu trả lời luôn giống nhau dù email đã có tài khoản hay chưa.
+2. `POST /auth/verify { email, code }`: tạo tài khoản nếu chưa có, trả về `accessToken` (JWT, 15 phút) và `refreshToken` (30 ngày). Nhập sai 5 lần thì mã bị huỷ.
+3. Gọi API với `Authorization: Bearer <accessToken>`.
+4. `POST /auth/refresh { refreshToken }`: lấy cặp token mới, token cũ bị vô hiệu. Nếu một refresh token đã bị xoay mà vẫn được dùng lại, server thu hồi mọi phiên của user đó.
+5. `POST /auth/logout { refreshToken }`.
+6. `GET /me`, `PATCH /me { displayName?, locale? }`.
+
+Mã đăng nhập được lưu dạng HMAC, refresh token dạng SHA-256. Web giữ access token trong bộ nhớ và refresh token trong localStorage; app mobile sẽ dùng Keychain/Keystore qua interface `TokenStorage`.
+
+## Cấu hình server
+
+Xem [apps/server/.env.example](apps/server/.env.example). Khi `NODE_ENV=production` bắt buộc phải có `JWT_SECRET` (≥ 32 ký tự), `DATABASE_URL` và `SMTP_URL`.
+
+- `ALLOWED_EMAIL_DOMAINS=congty.com`: chỉ cho email công ty đăng nhập.
+- `SMTP_URL`: dùng được với mọi dịch vụ SMTP (Resend, SES, Google Workspace, Microsoft 365…).

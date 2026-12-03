@@ -1,0 +1,72 @@
+import cors from 'cors';
+import { sql } from 'drizzle-orm';
+import express, { type RequestHandler } from 'express';
+import { rateLimit } from 'express-rate-limit';
+import helmet from 'helmet';
+import type { Env } from './config/env';
+import type { Db } from './db/client';
+import { type Clock, systemClock } from './lib/clock';
+import { authenticate, errorHandler, notFound } from './lib/http';
+import type { Mailer } from './mail/mailer';
+import { authRoutes } from './modules/auth/auth.routes';
+import { AuthService } from './modules/auth/auth.service';
+import { TokenService } from './modules/auth/token.service';
+import { usersRoutes } from './modules/users/users.routes';
+
+export interface AppDeps {
+  env: Env;
+  db: Db;
+  mailer: Mailer;
+  clock?: Clock;
+  /** Per-IP rate limiting (tests turn it off). */
+  rateLimit?: boolean;
+}
+
+export function createApp({
+  env,
+  db,
+  mailer,
+  clock = systemClock,
+  rateLimit: limit = true,
+}: AppDeps) {
+  const app = express();
+  app.disable('x-powered-by');
+  if (env.TRUST_PROXY) app.set('trust proxy', env.TRUST_PROXY);
+
+  app.use(helmet());
+  app.use(cors({ origin: env.CORS_ORIGINS, maxAge: 600 }));
+  app.use(express.json({ limit: '16kb' }));
+
+  const tokens = new TokenService(env.JWT_SECRET);
+  const auth = new AuthService({
+    db,
+    tokens,
+    mailer,
+    clock,
+    secret: env.JWT_SECRET,
+    appName: env.APP_NAME,
+    allowedDomains: env.ALLOWED_EMAIL_DOMAINS,
+  });
+  const authLimiter: RequestHandler = limit
+    ? rateLimit({
+        windowMs: 60_000,
+        limit: 20,
+        standardHeaders: 'draft-8',
+        legacyHeaders: false,
+        handler: (_req, res) => {
+          res.status(429).json({ code: 'RATE_LIMITED', message: 'Too many requests' });
+        },
+      })
+    : (_req, _res, next) => next();
+
+  app.get('/health', async (_req, res) => {
+    await db.execute(sql`select 1`);
+    res.json({ ok: true });
+  });
+  app.use(authRoutes(auth, authLimiter));
+  app.use(usersRoutes(db, authenticate(tokens)));
+
+  app.use(notFound);
+  app.use(errorHandler);
+  return app;
+}
