@@ -1,6 +1,6 @@
 import { type Character, HAIR_COLORS, OUTFIT_COLORS, SKIN_TONES } from '@playground/shared';
 import { useFrame } from '@react-three/fiber';
-import { useEffect, useMemo, useRef } from 'react';
+import { type RefObject, useEffect, useMemo, useRef } from 'react';
 import {
   CanvasTexture,
   Color,
@@ -37,15 +37,27 @@ function Mat({ color, flat = true }: { color: string; flat?: boolean }) {
   return <meshStandardMaterial color={color} flatShading={flat} roughness={0.85} />;
 }
 
+/** Live movement info, read every frame (a ref, so walking never re-renders React). */
+export interface CharacterMotion {
+  /** Ground speed in m/s. */
+  speed: number;
+}
+
+type Limbs = { legs: Array<Group | null>; arms: Array<Group | null> };
+
 export function CharacterModel({
   character,
   animate = true,
+  motion,
 }: {
   character: Character;
   animate?: boolean;
+  motion?: RefObject<CharacterMotion>;
 }) {
   const root = useRef<Group>(null);
   const body = useRef<Group>(null);
+  const limbs = useRef<Limbs>({ legs: [null, null], arms: [null, null] });
+  const stride = useRef({ phase: 0, amount: 0 });
   const faceMat = useRef<MeshStandardMaterial>(null);
   const blink = useRef({ next: 2.5, until: 0 });
 
@@ -55,11 +67,29 @@ export function CharacterModel({
 
   const { open, closed } = useFaceTextures(character);
 
-  useFrame(({ clock }) => {
+  useFrame(({ clock }, delta) => {
     if (!animate) return;
     const t = clock.elapsedTime;
-    if (root.current) root.current.position.y = Math.sin(t * 1.6) * 0.008;
-    if (body.current) body.current.scale.y = 1 + Math.sin(t * 1.6) * 0.012;
+    // Walk cycle: limbs swing with distance travelled, easing in and out of the pose.
+    const speed = motion?.current?.speed ?? 0;
+    const w = stride.current;
+    const target = Math.min(speed / 4, 1);
+    w.amount += (target - w.amount) * Math.min(1, delta * 10);
+    w.phase += delta * (3 + speed * 1.6);
+    const swing = Math.sin(w.phase) * 0.75 * w.amount;
+    const [legL, legR] = limbs.current.legs;
+    const [armL, armR] = limbs.current.arms;
+    if (legL) legL.rotation.x = swing;
+    if (legR) legR.rotation.x = -swing;
+    if (armL) armL.rotation.x = -swing * 0.8;
+    if (armR) armR.rotation.x = swing * 0.8;
+
+    if (root.current) {
+      const idle = Math.sin(t * 1.6) * 0.008;
+      const bounce = Math.abs(Math.sin(w.phase)) * 0.05 * w.amount;
+      root.current.position.y = idle * (1 - w.amount) + bounce;
+    }
+    if (body.current) body.current.scale.y = 1 + Math.sin(t * 1.6) * 0.012 * (1 - w.amount);
     // Blink every few seconds.
     const b = blink.current;
     if (t > b.next) {
@@ -76,8 +106,8 @@ export function CharacterModel({
   return (
     <group ref={root}>
       <group ref={body}>
-        <Outfit kind={character.outfit} color={outfit} />
-        <Arms skin={skin} sleeve={outfit} />
+        <Outfit kind={character.outfit} color={outfit} limbs={limbs} />
+        <Arms skin={skin} sleeve={outfit} limbs={limbs} />
         <mesh position={[0, 0.9, 0]}>
           <cylinderGeometry args={[0.08, 0.09, 0.12, 10]} />
           <Mat color={skin} flat={false} />
@@ -146,15 +176,32 @@ function useFaceTextures(c: Character) {
   return textures;
 }
 
-function Outfit({ kind, color }: { kind: Character['outfit']; color: string }) {
+function Outfit({
+  kind,
+  color,
+  limbs,
+}: {
+  kind: Character['outfit'];
+  color: string;
+  limbs: RefObject<Limbs>;
+}) {
   const trousers = shade(color, -0.4);
+  // Each leg pivots at the hip.
   const legs = (
     <>
-      {[-1, 1].map((side) => (
-        <mesh key={side} position={[side * 0.1, 0.2, 0]}>
-          <capsuleGeometry args={[0.1, 0.2, 4, 10]} />
-          <Mat color={trousers} />
-        </mesh>
+      {[-1, 1].map((side, i) => (
+        <group
+          key={side}
+          position={[side * 0.1, 0.4, 0]}
+          ref={(g) => {
+            limbs.current.legs[i] = g;
+          }}
+        >
+          <mesh position={[0, -0.2, 0]}>
+            <capsuleGeometry args={[0.1, 0.2, 4, 10]} />
+            <Mat color={trousers} />
+          </mesh>
+        </group>
       ))}
     </>
   );
@@ -219,16 +266,23 @@ function Outfit({ kind, color }: { kind: Character['outfit']; color: string }) {
   );
 }
 
-function Arms({ skin, sleeve }: { skin: string; sleeve: string }) {
+function Arms({ skin, sleeve, limbs }: { skin: string; sleeve: string; limbs: RefObject<Limbs> }) {
   return (
     <>
-      {[-1, 1].map((side) => (
-        <group key={side}>
-          <mesh position={[side * 0.255, 0.72, 0]} rotation={[0, 0, side * 0.18]}>
+      {/* Each arm pivots at the shoulder. */}
+      {[-1, 1].map((side, i) => (
+        <group
+          key={side}
+          position={[side * 0.235, 0.84, 0]}
+          ref={(g) => {
+            limbs.current.arms[i] = g;
+          }}
+        >
+          <mesh position={[side * 0.02, -0.12, 0]} rotation={[0, 0, side * 0.18]}>
             <capsuleGeometry args={[0.07, 0.24, 4, 10]} />
             <Mat color={sleeve} />
           </mesh>
-          <mesh position={[side * 0.29, 0.52, 0.01]}>
+          <mesh position={[side * 0.055, -0.32, 0.01]}>
             <sphereGeometry args={[0.064, 12, 10]} />
             <Mat color={skin} flat={false} />
           </mesh>

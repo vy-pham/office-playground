@@ -2,7 +2,7 @@
 
 Không gian 3D low-poly trên trình duyệt (và app mobile) cho đồng nghiệp làm việc remote: tạo nhân vật, đi dạo trong khu vườn, ngồi uống trà, câu cá, trò chuyện.
 
-Hiện có: **đăng nhập / đăng ký bằng mã gửi qua email**, đặt tên hiển thị, **tạo nhân vật 3D** (da, mắt, lông mày, miệng, râu, tóc, trang phục, phụ kiện), song ngữ VI/EN. Lộ trình các phần tiếp theo ở [docs/roadmap.md](docs/roadmap.md).
+Hiện có: **đăng nhập / đăng ký bằng mã gửi qua email**, đặt tên hiển thị, **tạo nhân vật 3D** (da, mắt, lông mày, miệng, râu, tóc, trang phục, phụ kiện), **đi dạo trong sân chính** (WASD / phím mũi tên, Shift chạy, Q/E hoặc kéo chuột xoay camera, joystick trên điện thoại), song ngữ VI/EN. Lộ trình các phần tiếp theo ở [docs/roadmap.md](docs/roadmap.md).
 
 ## Cấu trúc
 
@@ -11,7 +11,7 @@ apps/
   server/    API: Node + Express 5, Drizzle ORM, PostgreSQL (PGlite khi không có Postgres)
   web/       Vite + React 19 + Tailwind 4, React Three Fiber (3D)
 packages/
-  shared/    Schema (zod) và kiểu dữ liệu dùng chung giữa client và server
+  shared/    Schema (zod), kiểu dữ liệu, bản đồ và va chạm dùng chung giữa client và server
 infra/       docker-compose: Postgres + Mailpit
 docs/        Lộ trình, ghi chú thiết kế
 ```

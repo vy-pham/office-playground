@@ -1,15 +1,16 @@
-import { Suspense, useEffect } from 'react';
+import { lazy, Suspense, useEffect } from 'react';
 import { Backdrop } from './components/Backdrop';
 import { LanguageSwitch } from './components/LanguageSwitch';
 import { Glass } from './components/ui';
 import { ChooseName } from './features/auth/ChooseName';
 import { SignIn } from './features/auth/SignIn';
 import { CharacterEditor } from './features/character/lazy';
-import { Home } from './features/home/Home';
 import { useLocale, useT } from './i18n';
 import { bootSession, useSession } from './stores/session';
 
-/** Signed out → sign in → pick a name → create a character → home. */
+const World = lazy(() => import('./features/world/World'));
+
+/** Signed out → sign in → pick a name → create a character → the courtyard. */
 export function App() {
   const t = useT();
   const { status, user } = useSession();
@@ -27,7 +28,9 @@ export function App() {
     return (
       <>
         <Backdrop />
-        <Home user={user} character={user.character} />
+        <Suspense fallback={<Centered>{t('world.loading')}</Centered>}>
+          <World user={user} character={user.character} />
+        </Suspense>
       </>
     );
   }
