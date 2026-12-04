@@ -1,7 +1,9 @@
 import { useFrame, useThree } from '@react-three/fiber';
 import { useEffect, useRef } from 'react';
-import { Plane, Raycaster, Vector2, Vector3 } from 'three';
+import { type Object3D, Plane, Raycaster, Vector2, Vector3 } from 'three';
 import { camera, goTo, input, player } from './input';
+import { interactWith } from './interact';
+import { usePresence } from './presence';
 
 const FOLLOW = 6;
 const YAW_SPEED = 1.8;
@@ -17,8 +19,26 @@ const GROUND = new Plane(new Vector3(0, 1, 0), 0);
  * left click (or tap) walks there, right-drag or Q/E turns the view, the wheel zooms.
  * Keyboard movement is camera-relative, so "up" always walks away from the viewer.
  */
+/**
+ * What usable thing is under the pointer: walks up from the mesh hit to the group marked
+ * with `userData.interactable`. A bench resolves to the free seat nearest the click.
+ */
+function thingAt(hit: { object: Object3D; point: Vector3 } | undefined): string | null {
+  let o: Object3D | null = hit?.object ?? null;
+  while (o && !o.userData.interactable) o = o.parent;
+  if (!o || !hit) return null;
+  if (o.userData.interactable !== 'bench') return o.userData.interactable as string;
+  const seats = o.userData.seats as string[];
+  const taken = new Set(Object.values(usePresence.getState().players).map((p) => p.seat));
+  const free = seats.filter((id) => !taken.has(id));
+  const candidates = free.length > 0 ? free : seats;
+  const local = o.worldToLocal(hit.point.clone());
+  // Seat 0 is on the bench's −x half, seat 1 on +x (in its own frame).
+  return (local.x < 0 ? candidates[0] : candidates[candidates.length - 1]) ?? null;
+}
+
 export function CameraRig() {
-  const { camera: cam, gl } = useThree();
+  const { camera: cam, gl, scene } = useThree();
   const look = useRef(new Vector3(player.x, 1, player.z));
   const desired = useRef(new Vector3());
   const focus = useRef(new Vector3());
@@ -30,16 +50,26 @@ export function CameraRig() {
     let press: { id: number; x: number; y: number; at: number } | null = null;
     let turning: { id: number; x: number; y: number } | null = null;
 
-    /** Where on the ground the pointer is, or null when it points at the sky. */
-    const groundAt = (clientX: number, clientY: number) => {
+    const aim = (clientX: number, clientY: number) => {
       const r = el.getBoundingClientRect();
       const ndc = new Vector2(
         ((clientX - r.left) / r.width) * 2 - 1,
         -((clientY - r.top) / r.height) * 2 + 1,
       );
       ray.setFromCamera(ndc, cam);
+    };
+    /** Where on the ground the pointer is, or null when it points at the sky. */
+    const groundAt = (clientX: number, clientY: number) => {
+      aim(clientX, clientY);
       return ray.ray.intersectPlane(GROUND, hit) ? { x: hit.x, z: hit.z } : null;
     };
+    /** The usable thing under the pointer (nearest hit only: no clicking through walls). */
+    const pick = (clientX: number, clientY: number) => {
+      aim(clientX, clientY);
+      const hits = ray.intersectObjects(scene.children, true).filter((h) => h.object.visible);
+      return thingAt(hits[0]);
+    };
+    let lastHover = 0;
 
     const onDown = (e: PointerEvent) => {
       if (!input.enabled) return;
@@ -52,6 +82,10 @@ export function CameraRig() {
       }
     };
     const onMove = (e: PointerEvent) => {
+      if (!turning && e.pointerType === 'mouse' && performance.now() - lastHover > 80) {
+        lastHover = performance.now();
+        el.style.cursor = input.enabled && pick(e.clientX, e.clientY) ? 'pointer' : '';
+      }
       if (turning && e.pointerId === turning.id) {
         camera.yaw -= (e.clientX - turning.x) * 0.006;
         // Dragging up tilts the view up towards the sky.
@@ -73,7 +107,13 @@ export function CameraRig() {
           Math.hypot(e.clientX - press.x, e.clientY - press.y) < TAP_SLOP &&
           performance.now() - press.at < TAP_MS;
         press = null;
-        const target = tap ? groundAt(e.clientX, e.clientY) : null;
+        if (!tap) return;
+        const thing = pick(e.clientX, e.clientY);
+        if (thing) {
+          interactWith(thing);
+          return;
+        }
+        const target = groundAt(e.clientX, e.clientY);
         if (target) goTo(target);
       }
     };
@@ -105,7 +145,7 @@ export function CameraRig() {
       el.removeEventListener('contextmenu', onContextMenu);
       el.removeEventListener('wheel', onWheel);
     };
-  }, [gl, cam]);
+  }, [gl, cam, scene]);
 
   useFrame((_, rawDelta) => {
     const dt = Math.min(rawDelta, 0.1);

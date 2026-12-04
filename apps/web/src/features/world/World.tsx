@@ -2,6 +2,7 @@ import type { Character, UserView } from '@playground/shared';
 import { Canvas } from '@react-three/fiber';
 import { Suspense, useEffect, useState } from 'react';
 import { CharacterEditor } from '../character/lazy';
+import { Apples, FallingLeaves } from './Apples';
 import { CameraRig } from './CameraRig';
 import { Courtyard } from './Courtyard';
 import { DestinationMarker } from './DestinationMarker';
@@ -43,6 +44,8 @@ export default function World({ user, character }: { user: UserView; character: 
         <DestinationMarker />
         <Player character={character} />
         <RemotePlayers />
+        <Apples />
+        <FallingLeaves />
         <CameraRig />
         <Occlusion />
         <LabelProjector />

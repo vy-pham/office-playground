@@ -1,4 +1,4 @@
-import { COURTYARD_PROPS } from '@playground/shared';
+import { LANTERNS } from '@playground/shared';
 import { useFrame, useThree } from '@react-three/fiber';
 import { useMemo, useRef } from 'react';
 import {
@@ -18,8 +18,12 @@ import {
   Vector3,
 } from 'three';
 import { player } from '../input';
-import { lanternGlow } from './lanternGlow';
+import { lanterns as lanternState } from '../presence';
+import { lanternGlow, lanternWindows } from './lanternGlow';
 import { sky, updateSky } from './skyState';
+
+const WINDOW_LIT = '#f4c96b';
+const WINDOW_DARK = '#4a423a';
 
 /** Sun and moon are drawn this far from the player (inside the camera's far plane). */
 const SKY_DISTANCE = 150;
@@ -27,8 +31,6 @@ const SKY_DISTANCE = 150;
 const LIGHT_DISTANCE = 45;
 /** Shadow-casting light never goes flatter than this (very low light makes huge shadows). */
 const MIN_LIGHT_ELEVATION = 0.16;
-
-const LANTERNS = COURTYARD_PROPS.flatMap((p) => (p.kind === 'lantern' ? [p] : []));
 
 /**
  * Real-time sky: background and fog colour, ambient light, the sun or moon as the
@@ -142,7 +144,17 @@ export function Sky() {
     }
 
     lanternGlow.emissiveIntensity = 0.35 + 2.2 * sky.night;
-    for (const lamp of lamps.current) if (lamp) lamp.intensity = 5 * sky.night;
+    // Stone lanterns can be switched off: a dark window and no light.
+    LANTERNS.forEach((l, i) => {
+      const lit = lanternState.get(l.id) ?? true;
+      const window = lanternWindows.get(l.id);
+      if (window) {
+        window.emissiveIntensity = lit ? 0.35 + 2.2 * sky.night : 0;
+        window.color.set(lit ? WINDOW_LIT : WINDOW_DARK);
+      }
+      const lamp = lamps.current[i];
+      if (lamp) lamp.intensity = lit ? 5 * sky.night : 0;
+    });
   });
 
   return (
@@ -202,7 +214,7 @@ export function Sky() {
 
       {LANTERNS.map((l, i) => (
         <pointLight
-          key={`${l.x},${l.z}`}
+          key={l.id}
           ref={(p) => {
             lamps.current[i] = p;
           }}

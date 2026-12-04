@@ -12,6 +12,7 @@ import { useLocale, useT } from '../../i18n';
 import type { MessageKey } from '../../i18n/messages';
 import { APP_NAME } from '../../lib/config';
 import { api } from '../../stores/session';
+import { ActionPrompt, Toast } from './ActionPrompt';
 import { ChatPanel, useChatHotkey } from './ChatPanel';
 import { useWorldUi } from './input';
 import { Joystick } from './Joystick';
@@ -73,6 +74,8 @@ export function Hud({
 
       <div className="flex flex-col items-center gap-3">
         <ConnectionNotice />
+        <Toast />
+        <ActionPrompt />
         {nearGate && nearGate !== 'main' && (
           <Glass className="animate-rise px-5 py-3 text-center" role="status">
             {t('world.gatePrompt', { name: t(`world.gate.${nearGate}` as MessageKey) })}

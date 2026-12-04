@@ -2,7 +2,7 @@
 
 Không gian 3D low-poly trên trình duyệt (và app mobile) cho đồng nghiệp làm việc remote: tạo nhân vật, đi dạo trong khu vườn, ngồi uống trà, câu cá, trò chuyện.
 
-Hiện có: **đăng nhập / đăng ký bằng mã gửi qua email**, đặt tên hiển thị, **tạo nhân vật 3D** (da, mắt, lông mày, miệng, râu, tóc, trang phục, phụ kiện), **đi dạo trong sân chính** (click chuột trái để đi tới, tự tìm đường; giữ chuột phải để xoay/ngẩng camera; WASD / phím mũi tên, Shift chạy; chạm hoặc joystick trên điện thoại), **ngày/đêm theo giờ thật**, **nhiều người cùng lúc** (thấy nhau đi lại, chat và bong bóng lời nói, danh sách People), song ngữ VI/EN. Lộ trình các phần tiếp theo ở [docs/roadmap.md](docs/roadmap.md).
+Hiện có: **đăng nhập / đăng ký bằng mã gửi qua email**, đặt tên hiển thị, **tạo nhân vật 3D** (da, mắt, lông mày, miệng, râu, tóc, trang phục, phụ kiện), **đi dạo trong sân chính** (click chuột trái để đi tới, tự tìm đường; giữ chuột phải để xoay/ngẩng camera; WASD / phím mũi tên, Shift chạy; chạm hoặc joystick trên điện thoại), **ngày/đêm theo giờ thật**, **nhiều người cùng lúc** (thấy nhau đi lại, chat và bong bóng lời nói, danh sách People), **tương tác với đồ vật** (ngồi ghế đá, bật/tắt đèn, ôm cây, nhặt lá, đá cây rơi táo), song ngữ VI/EN. Lộ trình các phần tiếp theo ở [docs/roadmap.md](docs/roadmap.md).
 
 ## Cấu trúc
 

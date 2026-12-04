@@ -32,6 +32,8 @@ export interface Path {
 export const PLAYER_RADIUS = 0.35;
 
 const BOUNDS: Bounds = { minX: -20, maxX: 20, minZ: -18.6, maxZ: 18.9 };
+/** The walkable rectangle. */
+export const COURTYARD_BOUNDS = BOUNDS;
 
 type GateProp = Extract<Prop, { kind: 'gate' }>;
 

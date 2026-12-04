@@ -1,8 +1,9 @@
-import type { Prop } from '@playground/shared';
+import { lanternIdAt, type Prop, SEATS, treeIdAt } from '@playground/shared';
 import { useFrame } from '@react-three/fiber';
 import { useRef } from 'react';
 import type { Group } from 'three';
-import { lanternGlow } from '../sky/lanternGlow';
+import { fx, nowSeconds, SHAKE_SECONDS } from '../fx';
+import { lanternGlow, lanternWindows } from '../sky/lanternGlow';
 import { worldNow } from '../sky/worldTime';
 import { WORLD } from './palette';
 
@@ -33,37 +34,72 @@ export function Tree({ x, z, variant, scale }: PropOf<'tree'>) {
   const [a, b, c] = WORLD.trees[variant % WORLD.trees.length] ?? WORLD.trees[0];
   // Lean and canopy layout vary a little per tree so the forest does not look stamped.
   const tilt = ((x * 13 + z * 7) % 10) / 100;
+  const id = treeIdAt(x, z);
+  const sway = useRef<Group>(null);
+  useFrame(() => {
+    if (!id || !sway.current) return;
+    const start = fx.shakes.get(id);
+    const e = start === undefined ? SHAKE_SECONDS : nowSeconds() - start;
+    // A kick: a quick wobble that dies down.
+    const k = e < SHAKE_SECONDS ? 1 - e / SHAKE_SECONDS : 0;
+    sway.current.rotation.z = Math.sin(e * 22) * 0.07 * k;
+    sway.current.rotation.x = Math.sin(e * 17 + 1) * 0.04 * k;
+  });
   return (
     <group
       position={[x, 0, z]}
       scale={scale}
       rotation={[tilt, (x + z) % 6, -tilt]}
-      userData={{ fadeable: true }}
+      userData={id ? { fadeable: true, interactable: id } : { fadeable: true }}
     >
-      <mesh position={[0, 0.8, 0]} castShadow>
-        <cylinderGeometry args={[0.12, 0.2, 1.6, 6]} />
-        <Flat color={WORLD.trunk} />
-      </mesh>
-      <mesh position={[0, 2.2, 0]} castShadow>
-        <icosahedronGeometry args={[1.15, 0]} />
-        <Flat color={a} />
-      </mesh>
-      <mesh position={[0.55, 1.85, 0.25]} castShadow>
-        <icosahedronGeometry args={[0.75, 0]} />
-        <Flat color={b} />
-      </mesh>
-      <mesh position={[-0.45, 2.75, -0.2]} castShadow>
-        <icosahedronGeometry args={[0.7, 0]} />
-        <Flat color={c} />
-      </mesh>
+      <group ref={sway}>
+        <mesh position={[0, 0.8, 0]} castShadow>
+          <cylinderGeometry args={[0.12, 0.2, 1.6, 6]} />
+          <Flat color={WORLD.trunk} />
+        </mesh>
+        <mesh position={[0, 2.2, 0]} castShadow>
+          <icosahedronGeometry args={[1.15, 0]} />
+          <Flat color={a} />
+        </mesh>
+        <mesh position={[0.55, 1.85, 0.25]} castShadow>
+          <icosahedronGeometry args={[0.75, 0]} />
+          <Flat color={b} />
+        </mesh>
+        <mesh position={[-0.45, 2.75, -0.2]} castShadow>
+          <icosahedronGeometry args={[0.7, 0]} />
+          <Flat color={c} />
+        </mesh>
+        {id && <TreeApples />}
+      </group>
     </group>
+  );
+}
+
+/** A few apples in the canopy of the trees you can kick, as a hint. */
+function TreeApples() {
+  return (
+    <>
+      {[
+        [0.7, 2.0, 0.75],
+        [-0.8, 2.3, 0.5],
+        [0.2, 1.9, -1.0],
+        [0.95, 1.6, -0.2],
+      ].map(([ax, ay, az]) => (
+        <mesh key={`${ax},${az}`} position={[ax as number, ay as number, az as number]}>
+          <sphereGeometry args={[0.09, 8, 6]} />
+          <Flat color="#c8352b" />
+        </mesh>
+      ))}
+    </>
   );
 }
 
 /** Đèn đá: a stone lantern with a warm window. */
 export function Lantern({ x, z }: PropOf<'lantern'>) {
+  const id = lanternIdAt(x, z);
+  const window = (id && lanternWindows.get(id)) || lanternGlow;
   return (
-    <group position={[x, 0, z]}>
+    <group position={[x, 0, z]} userData={{ interactable: id }}>
       <mesh position={[0, 0.1, 0]} castShadow>
         <boxGeometry args={[0.5, 0.2, 0.5]} />
         <Flat color={WORLD.stoneDark} />
@@ -78,7 +114,7 @@ export function Lantern({ x, z }: PropOf<'lantern'>) {
       </mesh>
       <mesh position={[0, 0.95, 0]}>
         <boxGeometry args={[0.38, 0.16, 0.2]} />
-        <primitive object={lanternGlow} attach="material" />
+        <primitive object={window} attach="material" />
       </mesh>
       <mesh position={[0, 1.22, 0]} rotation={[0, Math.PI / 4, 0]} castShadow>
         <coneGeometry args={[0.38, 0.26, 4]} />
@@ -94,8 +130,13 @@ export function Lantern({ x, z }: PropOf<'lantern'>) {
 
 /** Ghế đá: a stone bench. */
 export function Bench({ x, z, rot }: PropOf<'bench'>) {
+  const seats = SEATS.filter((s) => Math.hypot(s.x - x, s.z - z) < 0.6).map((s) => s.id);
   return (
-    <group position={[x, 0, z]} rotation={[0, rot === 90 ? Math.PI / 2 : 0, 0]}>
+    <group
+      position={[x, 0, z]}
+      rotation={[0, rot === 90 ? Math.PI / 2 : 0, 0]}
+      userData={{ interactable: 'bench', seats }}
+    >
       <mesh position={[0, 0.42, 0]} castShadow receiveShadow>
         <boxGeometry args={[2, 0.14, 0.6]} />
         <Flat color={WORLD.stone} />

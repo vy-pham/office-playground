@@ -3,6 +3,8 @@ import { useFrame } from '@react-three/fiber';
 import { useEffect, useRef } from 'react';
 import type { Group, Mesh } from 'three';
 import { CharacterModel, type CharacterMotion } from '../character/CharacterModel';
+import { EMOTE_SECONDS } from '../character/poses';
+import { nowSeconds } from './fx';
 import { setAnchor } from './labels';
 import { remotes, usePresence } from './presence';
 
@@ -51,12 +53,25 @@ function RemotePlayer({ id, character }: { id: string; character: Character }) {
     s.facing += turn * k;
 
     // Walk cycle from the reported speed, fading out as the last few centimetres close.
+    // Sliding onto a seat is not walking.
     const gap = Math.hypot(target.x - s.x, target.z - s.z);
-    motion.current.speed = target.speed > 0 ? target.speed : gap > 0.05 ? gap * FOLLOW : 0;
+    motion.current.speed = target.seat
+      ? 0
+      : target.speed > 0
+        ? target.speed
+        : gap > 0.05
+          ? gap * FOLLOW
+          : 0;
+    motion.current.sitting = !!target.seat;
+    const emote = target.emote;
+    if (emote && (target.speed > 0 || nowSeconds() - emote.start > EMOTE_SECONDS[emote.kind])) {
+      target.emote = null;
+    }
+    motion.current.action = target.emote;
 
     group.current.position.set(s.x, 0, s.z);
     group.current.rotation.y = s.facing;
-    setAnchor(`p:${id}`, s.x, 2.1, s.z);
+    setAnchor(`p:${id}`, s.x, target.seat ? 1.85 : 2.1, s.z);
   });
 
   return (

@@ -2,7 +2,12 @@ import {
   type AuthResponse,
   CLOSE_CODES,
   DEFAULT_CHARACTER,
+  type Interactable,
+  LANTERNS,
+  SEATS,
+  type SeatSpot,
   type ServerMessage,
+  TREES,
 } from '@playground/shared';
 import request from 'supertest';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -222,5 +227,106 @@ describe('realtime', () => {
       .send({ displayName: 'Bình An' })
       .expect(200);
     expect((await a.next('update')).player.name).toBe('Bình An');
+  });
+});
+
+describe('things in the courtyard', () => {
+  const seat = SEATS[0] as SeatSpot;
+  const front = { x: seat.x + seat.normal.x * 0.8, z: seat.z + seat.normal.z * 0.8 };
+  const at = (p: { x: number; z: number }) => ({ at: { x: p.x, z: p.z, facing: 0 } });
+  const pause = (ms = 350) => new Promise((r) => setTimeout(r, ms));
+
+  it('sits, keeps others off the seat, and stands up beside the bench', async () => {
+    const a = await connect(ana, at(front));
+    const me = (await a.next('welcome')).you;
+    const b = await connect(binh, at({ x: front.x + 0.6, z: front.z }));
+    await b.next('welcome');
+
+    a.send({ t: 'act', id: seat.id, action: 'sit' });
+    const sat = (await b.next('update')).player;
+    expect(sat).toMatchObject({ id: me.id, seat: seat.id });
+    expect(Math.hypot(sat.x - seat.x, sat.z - seat.z)).toBeLessThan(0.2);
+
+    b.send({ t: 'act', id: seat.id, action: 'sit' });
+    expect((await b.next('error')).code).toBe('SEAT_TAKEN');
+
+    a.send({ t: 'stand' });
+    const stood = (await b.next('update')).player;
+    expect(stood.seat).toBeNull();
+    expect(Math.hypot(stood.x - front.x, stood.z - front.z)).toBeLessThan(0.05);
+
+    await pause();
+    b.send({ t: 'act', id: seat.id, action: 'sit' });
+    expect((await a.next('update')).player.seat).toBe(seat.id);
+  });
+
+  it('frees the seat when the sitter leaves', async () => {
+    const a = await connect(ana, at(front));
+    await a.next('welcome');
+    a.send({ t: 'act', id: seat.id, action: 'sit' });
+    await a.next('update');
+    a.ws.close();
+    await a.closed;
+    const b = await connect(binh, at(front));
+    await b.next('welcome');
+    b.send({ t: 'act', id: seat.id, action: 'sit' });
+    expect((await b.next('update')).player.seat).toBe(seat.id);
+  });
+
+  it('refuses things out of reach', async () => {
+    const a = await connect(ana);
+    await a.next('welcome');
+    a.send({ t: 'act', id: seat.id, action: 'sit' });
+    expect((await a.next('error')).code).toBe('TOO_FAR');
+  });
+
+  it('toggles a lantern for everyone, and newcomers see it', async () => {
+    const lantern = LANTERNS[0] as Interactable;
+    const a = await connect(ana, at({ x: lantern.x + 1, z: lantern.z }));
+    expect((await a.next('welcome')).world.lanterns[lantern.id]).toBe(true);
+    a.send({ t: 'act', id: lantern.id, action: 'toggle' });
+    expect(await a.next('lantern')).toMatchObject({ id: lantern.id, lit: false });
+
+    const b = await connect(binh);
+    expect((await b.next('welcome')).world.lanterns[lantern.id]).toBe(false);
+  });
+
+  it('a kick drops an apple (then the tree needs a rest); first to pick it up eats it', async () => {
+    const tree = TREES[0] as Interactable;
+    const a = await connect(ana, at({ x: tree.x + tree.r + 0.6, z: tree.z }));
+    const me = (await a.next('welcome')).you;
+    a.send({ t: 'act', id: tree.id, action: 'kick' });
+    const kick = await a.next('emote');
+    expect(kick).toMatchObject({ id: me.id, action: 'kick', target: tree.id });
+    const apple = kick.apple;
+    if (!apple) throw new Error('no apple');
+    expect(Math.hypot(apple.x - tree.x, apple.z - tree.z)).toBeLessThan(tree.r + 2);
+
+    await pause();
+    a.send({ t: 'act', id: tree.id, action: 'kick' });
+    expect((await a.next('emote')).apple).toBeUndefined();
+
+    const b = await connect(binh, at(apple));
+    expect((await b.next('welcome')).world.apples.map((x) => x.id)).toEqual([apple.id]);
+    b.send({ t: 'act', id: apple.id, action: 'pickApple' });
+    expect(await a.next('emote')).toMatchObject({ action: 'pickApple', target: apple.id });
+
+    await pause();
+    a.send({ t: 'act', id: apple.id, action: 'pickApple' });
+    expect((await a.next('error')).code).toBe('GONE');
+  });
+
+  it('hugs and picks leaves facing the tree', async () => {
+    const tree = TREES[1] as Interactable;
+    const a = await connect(ana, at({ x: tree.x, z: tree.z + tree.r + 0.6 }));
+    await a.next('welcome');
+    a.send({ t: 'act', id: tree.id, action: 'hug' });
+    const hug = await a.next('emote');
+    expect(hug.action).toBe('hug');
+    // The tree is towards −z: facing π.
+    expect(Math.abs(Math.abs(hug.facing) - Math.PI)).toBeLessThan(0.05);
+    await pause();
+    a.send({ t: 'act', id: tree.id, action: 'pickLeaf' });
+    expect((await a.next('emote')).action).toBe('pickLeaf');
   });
 });

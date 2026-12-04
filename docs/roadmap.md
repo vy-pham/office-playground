@@ -24,7 +24,8 @@
 - [x] **M2: Đi dạo một mình.** Sân chính (bản đồ là dữ liệu trong `packages/shared/src/world`: đình, hồ sen, cổng, đèn đá, ghế, bảng tin, rừng cây), WASD / phím mũi tên / joystick, Shift chạy, va chạm có trượt, camera đi theo (Q/E, kéo chuột, cuộn để zoom), cây che thì mờ đi, biển cổng "Sắp mở".
 - [x] **M2.1: Click để đi + ngày/đêm.** Click chuột trái/chạm để đi (A* trên lưới 0,5 m, làm mượt đường), chuột phải xoay/ngẩng camera. Trời theo giờ thật: vị trí mặt trời/mặt trăng, pha trăng, mọc/lặn tính thiên văn; bóng đổ theo hướng mặt trời/trăng; sao, đèn lồng sáng ban đêm; `?time=` / `?speed=` để xem thử.
 - [x] **M3: Multiplayer.** WebSocket `/ws` (giao thức trong `packages/shared/src/realtime.ts`): thấy nhau di chuyển (10 lần/giây, làm mượt), tên trên đầu, bong bóng lời nói, chat của khu (giữ 50 tin gần nhất trong bộ nhớ, chống spam), danh sách People (bấm để đi tới), đổi nhân vật/tên hiện ngay cho mọi người, tự kết nối lại, mở tab khác thì tab cũ nhường chỗ, vào lại thì về chỗ cũ. Server giới hạn tốc độ và phạm vi di chuyển.
-- [ ] **M4: Ghế & trạng thái.** Ngồi / đứng dậy, ghế trống / có người, trạng thái Working / Focus / Taking a break.
+- [x] **M3.1: Tương tác trong sân.** Khung tương tác chung (dữ liệu trong `packages/shared/src/world/interactions.ts`, server kiểm tra khoảng cách): ghế đá ngồi/đứng (mỗi ghế 2 chỗ, có người thì không ngồi được), đèn đá bật/tắt cho cả sân, cây: ôm, nhặt lá, đá cho rung và rơi táo (mỗi cây 20 giây một quả), nhặt táo ăn (ai tới trước được). Phím F hoặc 1/2/3, hoặc click thẳng vào vật để tự đi tới làm.
+- [ ] **M4: Trạng thái.** Trạng thái Working / Focus / Taking a break.
 - [ ] **M5: Hiên trà.** Pha trà, pha cà phê phin, uống (có thời gian và animation, đồng bộ cho mọi người thấy).
 - [ ] **M6: Hồ sen.** Câu cá (mini-game canh thời điểm), túi đồ, thả cá về hồ, bảng xếp hạng.
 - [ ] **M7: Tiện ích.** Fortunes (xin quẻ), Board (bảng ghim), Clock, Map, Sounds (âm thanh nền), Shortcuts.

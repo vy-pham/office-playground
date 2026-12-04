@@ -1,4 +1,7 @@
 import {
+  type ActionError,
+  type ActionId,
+  type AppleView,
   CHAT_HISTORY,
   type ChatMessage,
   CLOSE_CODES,
@@ -9,6 +12,8 @@ import {
 import { create } from 'zustand';
 import { API_URL } from '../../lib/config';
 import { api } from '../../stores/session';
+import type { EmoteKind } from '../character/poses';
+import { nowSeconds, shakeTree } from './fx';
 import { player } from './input';
 import { removeAnchor } from './labels';
 
@@ -39,6 +44,28 @@ interface PresenceState {
   chatOpen: boolean;
   /** Last send was refused for going too fast. */
   slowDown: boolean;
+  /** Apples on the ground (for rendering; positions do not change). */
+  apples: AppleState[];
+  /** A short message about something you just did (or could not do). */
+  toast: { key: ToastKey; n: number } | null;
+  /** Lantern id → lit, for the UI (the scene reads `lanterns`). */
+  lit: Record<string, boolean>;
+}
+
+export type ToastKey = ActionError | 'leaf' | 'apple' | 'appleFell' | 'noApple';
+
+export interface AppleState extends AppleView {
+  /** When it started falling (s); 0 = already on the ground when we arrived. */
+  fellAt: number;
+}
+
+export interface Remote {
+  x: number;
+  z: number;
+  facing: number;
+  speed: number;
+  seat: string | null;
+  emote: { kind: EmoteKind; start: number } | null;
 }
 
 export const usePresence = create<PresenceState>(() => ({
@@ -50,10 +77,27 @@ export const usePresence = create<PresenceState>(() => ({
   unread: 0,
   chatOpen: false,
   slowDown: false,
+  apples: [],
+  toast: null,
+  lit: {},
 }));
 
+/** Lantern id → lit (read by the sky every frame). */
+export const lanterns = new Map<string, boolean>();
+/** Apples by id, for reach checks. */
+export const apples = new Map<string, AppleState>();
+
 /** Where each remote player should be (from the server); RemotePlayer eases towards it. */
-export const remotes = new Map<string, { x: number; z: number; facing: number; speed: number }>();
+export const remotes = new Map<string, Remote>();
+
+const remoteFrom = (p: PlayerView): Remote => ({
+  x: p.x,
+  z: p.z,
+  facing: p.facing,
+  speed: p.speed,
+  seat: p.seat,
+  emote: null,
+});
 
 let socket: WebSocket | null = null;
 let running = false;
@@ -156,23 +200,75 @@ function handle(msg: ServerMessage) {
       }
       welcomed = true;
       sent.x = Number.NaN;
+      player.seat = you.seat;
+      player.standing = false;
       remotes.clear();
       const players: Record<string, PlayerView> = {};
       for (const p of msg.players) {
         players[p.id] = p;
-        remotes.set(p.id, { x: p.x, z: p.z, facing: p.facing, speed: p.speed });
+        remotes.set(p.id, remoteFrom(p));
       }
-      usePresence.setState({ status: 'online', selfId: you.id, players, chat: msg.chat });
+      lanterns.clear();
+      for (const [id, lit] of Object.entries(msg.world.lanterns)) lanterns.set(id, lit);
+      apples.clear();
+      for (const a of msg.world.apples) apples.set(a.id, { ...a, fellAt: 0 });
+      usePresence.setState({
+        status: 'online',
+        selfId: you.id,
+        players,
+        chat: msg.chat,
+        apples: [...apples.values()],
+        lit: msg.world.lanterns,
+      });
       return;
     }
     case 'join':
     case 'update': {
       const p = msg.player;
-      if (p.id === usePresence.getState().selfId) return;
-      if (!remotes.has(p.id)) remotes.set(p.id, { x: p.x, z: p.z, facing: p.facing, speed: 0 });
+      if (p.id === usePresence.getState().selfId) {
+        // Sat down or got up: the server moved us onto the seat or beside it.
+        if (p.seat !== player.seat) {
+          player.seat = p.seat;
+          player.standing = false;
+          player.emote = null;
+          player.teleport = { x: p.x, z: p.z, facing: p.facing };
+        }
+        return;
+      }
+      const r = remotes.get(p.id);
+      if (!r) remotes.set(p.id, remoteFrom(p));
+      else if (r.seat !== p.seat)
+        Object.assign(r, { x: p.x, z: p.z, facing: p.facing, seat: p.seat, emote: null });
       usePresence.setState((s) => ({ players: { ...s.players, [p.id]: p } }));
       return;
     }
+    case 'emote': {
+      const self = msg.id === usePresence.getState().selfId;
+      const emote = { kind: msg.action, start: nowSeconds() };
+      if (self) {
+        player.emote = emote;
+        player.faceTo = msg.facing;
+      } else {
+        const r = remotes.get(msg.id);
+        if (r) Object.assign(r, { emote, facing: msg.facing, speed: 0 });
+      }
+      if (msg.action === 'kick') {
+        shakeTree(msg.target);
+        if (msg.apple) apples.set(msg.apple.id, { ...msg.apple, fellAt: nowSeconds() });
+        if (self) toast(msg.apple ? 'appleFell' : 'noApple');
+      }
+      if (msg.action === 'pickApple') {
+        apples.delete(msg.target);
+        if (self) toast('apple');
+      }
+      if (msg.action === 'pickLeaf' && self) toast('leaf');
+      usePresence.setState({ apples: [...apples.values()] });
+      return;
+    }
+    case 'lantern':
+      lanterns.set(msg.id, msg.lit);
+      usePresence.setState((s) => ({ lit: { ...s.lit, [msg.id]: msg.lit } }));
+      return;
     case 'leave': {
       remotes.delete(msg.id);
       removeAnchor(`p:${msg.id}`);
@@ -203,6 +299,8 @@ function handle(msg: ServerMessage) {
       if (msg.code === 'RATE_LIMITED') {
         usePresence.setState({ slowDown: true });
         setTimeout(() => usePresence.setState({ slowDown: false }), 3000);
+      } else {
+        toast(msg.code);
       }
       return;
     }
@@ -237,6 +335,32 @@ export function say(text: string): boolean {
   return true;
 }
 
+let toastTimer: ReturnType<typeof setTimeout> | undefined;
+let toastSeq = 0;
+
+function toast(key: ToastKey) {
+  toastSeq += 1;
+  usePresence.setState({ toast: { key, n: toastSeq } });
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => usePresence.setState({ toast: null }), 2800);
+}
+
+const online = () =>
+  socket?.readyState === WebSocket.OPEN && usePresence.getState().status === 'online';
+
+/** Use something (the server checks range and answers for everyone). */
+export function act(id: string, action: ActionId) {
+  if (!online()) return;
+  socket?.send(JSON.stringify({ t: 'act', id, action }));
+}
+
+/** Get up from the seat (once; the server's update moves us beside the bench). */
+export function standUp() {
+  if (!online() || !player.seat || player.standing) return;
+  player.standing = true;
+  socket?.send(JSON.stringify({ t: 'stand' }));
+}
+
 export function setChatOpen(open: boolean) {
   usePresence.setState(open ? { chatOpen: true, unread: 0 } : { chatOpen: false });
 }
@@ -268,7 +392,15 @@ export function reportPose(x: number, z: number, angle: number, speed: number, n
 
 if (import.meta.env.DEV) {
   const w = window as unknown as { __playground?: Record<string, unknown> };
-  w.__playground = { ...w.__playground, presence: usePresence, remotes, say };
+  w.__playground = {
+    ...w.__playground,
+    presence: usePresence,
+    remotes,
+    say,
+    act,
+    lanterns,
+    apples,
+  };
 }
 
 import.meta.hot?.accept(() => window.location.reload());

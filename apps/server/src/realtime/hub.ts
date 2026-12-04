@@ -1,5 +1,7 @@
 import type { Server } from 'node:http';
 import {
+  ACTIONS,
+  type ActionError,
   CHAT_HISTORY,
   type ChatMessage,
   CLOSE_CODES,
@@ -7,18 +9,26 @@ import {
   COURTYARD,
   COURTYARD_SPAWN,
   clampToBounds,
+  type Emote,
+  type Interactable,
+  inReach,
+  interactableById,
   isFree,
   MAX_MOVE_SPEED,
   MOVE_INTERVAL_MS,
   type MoveTuple,
   PLAYER_RADIUS,
   type PlayerView,
+  type SeatSpot,
   type ServerMessage,
+  seatPose,
+  standPoint,
   type UserView,
 } from '@playground/shared';
 import { type RawData, type WebSocket, WebSocketServer } from 'ws';
 import { newOpaqueToken } from '../lib/crypto';
 import type { TokenService } from '../modules/auth/token.service';
+import { CourtyardThings } from './things';
 
 /** Seconds to send `hello` after connecting. */
 const HELLO_TIMEOUT_MS = 5_000;
@@ -31,6 +41,10 @@ const CHAT_WINDOW_MS = 10_000;
 const MAX_MESSAGES_PER_SECOND = 40;
 /** Where someone was is remembered this long, so a reload puts them back there. */
 const REMEMBER_POSITION_MS = 30 * 60_000;
+/** Actions closer together than this are ignored (double clicks, key repeat). */
+const ACTION_GAP_MS = 300;
+/** Positions lag a little behind the client; allow this much extra reach (m). */
+const REACH_SLACK = 0.8;
 
 interface Client {
   ws: WebSocket;
@@ -41,6 +55,7 @@ interface Client {
   chatTimes: number[];
   window: { start: number; count: number };
   alive: boolean;
+  lastActionAt: number;
 }
 
 export interface RealtimeDeps {
@@ -66,9 +81,12 @@ export class RealtimeHub {
   private wss: WebSocketServer | null = null;
   private timers: NodeJS.Timeout[] = [];
   private readonly now: () => number;
+  /** Lanterns, seats, apples. */
+  readonly things: CourtyardThings;
 
-  constructor(private readonly deps: RealtimeDeps) {
+  constructor(private readonly deps: RealtimeDeps & { random?: () => number }) {
     this.now = deps.now ?? Date.now;
+    this.things = new CourtyardThings(this.now, deps.random);
   }
 
   /** Accepts WebSocket upgrades on `/ws` of an HTTP server. */
@@ -164,7 +182,11 @@ export class RealtimeHub {
     }
 
     const now = this.now();
-    const at = this.startingPose(user.id, hello.at, previous?.view);
+    // Taking over from another tab keeps a seat; otherwise start standing.
+    const seated = previous?.view.seat ? previous.view : undefined;
+    const at = seated
+      ? { x: seated.x, z: seated.z, facing: seated.facing }
+      : this.startingPose(user.id, hello.at, previous?.view);
     const client: Client = {
       ws,
       view: {
@@ -173,12 +195,14 @@ export class RealtimeHub {
         character: user.character,
         ...at,
         speed: 0,
+        seat: seated?.seat ?? null,
       },
       dirty: false,
       lastMoveAt: now,
       chatTimes: [],
       window: { start: now, count: 0 },
       alive: true,
+      lastActionAt: 0,
     };
     ws.on('pong', () => {
       client.alive = true;
@@ -190,6 +214,7 @@ export class RealtimeHub {
       you: client.view,
       players: this.online.filter((p) => p.id !== user.id),
       chat: this.chat,
+      world: this.things.state(),
     });
     this.broadcast({ t: previous ? 'update' : 'join', player: client.view }, user.id);
     return client;
@@ -200,7 +225,11 @@ export class RealtimeHub {
     // A replaced connection is no longer registered; its successor keeps the avatar.
     if (this.clients.get(id) !== client) return;
     this.clients.delete(id);
-    this.lastSeen.set(id, { x, z, facing, at: this.now() });
+    this.things.leaveSeat(id);
+    // Someone who left from a seat comes back standing beside it.
+    const seat = client.view.seat ? interactableById(client.view.seat) : undefined;
+    const spot = seat ? standPoint(seat as SeatSpot, facing) : { x, z };
+    this.lastSeen.set(id, { ...spot, facing, at: this.now() });
     this.broadcast({ t: 'leave', id });
   }
 
@@ -253,7 +282,92 @@ export class RealtimeHub {
         return this.onMove(client, msg, now);
       case 'say':
         return this.onSay(client, msg.text, now);
+      case 'act':
+        return this.onAct(client, msg.id, msg.action, now);
+      case 'stand':
+        return this.onStand(client, now);
     }
+  }
+
+  /** Using something in the courtyard. Range and availability are checked here. */
+  private onAct(
+    client: Client,
+    id: string,
+    action: Extract<NonNullable<ReturnType<typeof parseMessage>>, { t: 'act' }>['action'],
+    now: number,
+  ) {
+    if (now - client.lastActionAt < ACTION_GAP_MS) return;
+    client.lastActionAt = now;
+    const v = client.view;
+    const fail = (code: ActionError) => this.send(client, { t: 'error', code });
+
+    if (action === 'pickApple') {
+      const apple = this.things.apples.get(id);
+      if (!apple) return fail('GONE');
+      const thing: Interactable = { id, kind: 'apple', x: apple.x, z: apple.z, r: 0 };
+      if (v.seat || !inReach(v, thing, REACH_SLACK)) return fail('TOO_FAR');
+      this.things.takeApple(id);
+      return this.emote(client, 'pickApple', thing);
+    }
+
+    const thing = interactableById(id);
+    if (!thing || !ACTIONS[thing.kind].includes(action)) return;
+    // Seated people get up first (the client sends `stand`); sitting on another seat is fine.
+    if (v.seat && action !== 'sit') return;
+    if (!inReach(v, thing, REACH_SLACK)) return fail('TOO_FAR');
+
+    switch (action) {
+      case 'sit': {
+        const occupant = this.things.seats.get(id);
+        if (occupant && occupant !== v.id) return fail('SEAT_TAKEN');
+        this.things.leaveSeat(v.id);
+        this.things.seats.set(id, v.id);
+        const pose = seatPose(thing as SeatSpot, v);
+        Object.assign(v, { x: round(pose.x), z: round(pose.z), facing: round(pose.facing) });
+        v.speed = 0;
+        v.seat = id;
+        client.dirty = false;
+        this.broadcast({ t: 'update', player: v });
+        return;
+      }
+      case 'toggle':
+        this.broadcast({ t: 'lantern', id, lit: this.things.toggleLantern(id) });
+        return;
+      case 'kick':
+        return this.emote(client, 'kick', thing, this.things.shakeTree(thing));
+      case 'hug':
+      case 'pickLeaf':
+        return this.emote(client, action, thing);
+    }
+  }
+
+  private emote(
+    client: Client,
+    action: Emote['action'],
+    target: Interactable,
+    apple?: Emote['apple'],
+  ) {
+    const v = client.view;
+    v.facing = round(Math.atan2(target.x - v.x, target.z - v.z));
+    v.speed = 0;
+    const msg: Emote = { t: 'emote', id: v.id, action, target: target.id, facing: v.facing };
+    if (apple) msg.apple = apple;
+    this.broadcast(msg);
+  }
+
+  private onStand(client: Client, now: number) {
+    const v = client.view;
+    if (!v.seat) return;
+    const seat = interactableById(v.seat) as SeatSpot | undefined;
+    this.things.leaveSeat(v.id);
+    v.seat = null;
+    if (seat) {
+      const p = standPoint(seat, v.facing);
+      v.x = round(p.x);
+      v.z = round(p.z);
+    }
+    client.lastMoveAt = now;
+    this.broadcast({ t: 'update', player: v });
   }
 
   /**
@@ -266,6 +380,8 @@ export class RealtimeHub {
     now: number,
   ) {
     const v = client.view;
+    // Sitting people stay put until they stand up.
+    if (v.seat) return;
     const elapsed = Math.max(now - client.lastMoveAt, MOVE_INTERVAL_MS) / 1000;
     const reach = MAX_MOVE_SPEED * elapsed * 1.5 + 0.5;
     let dx = m.x - v.x;

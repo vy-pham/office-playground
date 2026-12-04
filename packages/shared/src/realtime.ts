@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import type { Character } from './character';
+import type { ActionId, AppleView } from './world/interactions';
 
 /**
  * Realtime protocol: JSON messages over one WebSocket (`/ws` on the API server).
@@ -45,6 +46,14 @@ export const ClientMessageSchema = z.discriminatedUnion('t', [
   }),
   PoseSchema.extend({ t: z.literal('move'), speed: z.number().min(0).max(50) }),
   z.object({ t: z.literal('say'), text: z.string().trim().min(1).max(CHAT_MAX_LENGTH) }),
+  /** Use something: sit on a seat, toggle a lantern, hug/kick a tree, pick up an apple. */
+  z.object({
+    t: z.literal('act'),
+    id: z.string().min(1).max(40),
+    action: z.enum(['sit', 'toggle', 'hug', 'pickLeaf', 'kick', 'pickApple']),
+  }),
+  /** Get up from a seat. */
+  z.object({ t: z.literal('stand') }),
 ]);
 export type ClientMessage = z.infer<typeof ClientMessageSchema>;
 
@@ -57,6 +66,8 @@ export interface PlayerView {
   z: number;
   facing: number;
   speed: number;
+  /** The seat this player sits on, if any. */
+  seat: string | null;
 }
 
 export interface ChatMessage {
@@ -71,11 +82,43 @@ export interface ChatMessage {
 /** [id, x, z, facing, speed] — compact, sent ten times a second. */
 export type MoveTuple = [string, number, number, number, number];
 
+/** Shared state of the courtyard's things. */
+export interface WorldState {
+  /** Lantern id → lit. */
+  lanterns: Record<string, boolean>;
+  /** Apples lying on the ground. */
+  apples: AppleView[];
+}
+
+/** A one-off animation someone plays (everyone sees it), and its effect on the world. */
+export interface Emote {
+  t: 'emote';
+  /** Who. */
+  id: string;
+  action: Exclude<ActionId, 'sit' | 'toggle'>;
+  /** The tree or apple. */
+  target: string;
+  /** They turn to face the target. */
+  facing: number;
+  /** A kick that shook an apple loose. */
+  apple?: AppleView;
+}
+
+export type ActionError = 'RATE_LIMITED' | 'SEAT_TAKEN' | 'TOO_FAR' | 'GONE';
+
 export type ServerMessage =
-  | { t: 'welcome'; you: PlayerView; players: PlayerView[]; chat: ChatMessage[] }
+  | {
+      t: 'welcome';
+      you: PlayerView;
+      players: PlayerView[];
+      chat: ChatMessage[];
+      world: WorldState;
+    }
   | { t: 'join'; player: PlayerView }
   | { t: 'update'; player: PlayerView }
   | { t: 'leave'; id: string }
   | { t: 'moves'; moves: MoveTuple[] }
   | { t: 'chat'; message: ChatMessage }
-  | { t: 'error'; code: 'RATE_LIMITED' };
+  | Emote
+  | { t: 'lantern'; id: string; lit: boolean }
+  | { t: 'error'; code: ActionError };

@@ -12,6 +12,7 @@ import {
   Vector3,
 } from 'three';
 import { drawFace, FACE_CANVAS } from './faceTexture';
+import { type EmoteKind, poseAt, REST_POSE } from './poses';
 
 /**
  * A chibi character built from primitives, so every option is just a prop and no model
@@ -41,9 +42,18 @@ function Mat({ color, flat = true }: { color: string; flat?: boolean }) {
 export interface CharacterMotion {
   /** Ground speed in m/s. */
   speed: number;
+  /** On a bench. */
+  sitting?: boolean;
+  /** A one-off animation (hug, kick…), timed from `start` (performance.now() / 1000). */
+  action?: { kind: EmoteKind; start: number } | null;
 }
 
-type Limbs = { legs: Array<Group | null>; arms: Array<Group | null> };
+type Limbs = {
+  legs: Array<Group | null>;
+  arms: Array<Group | null>;
+  leaf: Group | null;
+  apple: Group | null;
+};
 
 export function CharacterModel({
   character,
@@ -56,8 +66,9 @@ export function CharacterModel({
 }) {
   const root = useRef<Group>(null);
   const body = useRef<Group>(null);
-  const limbs = useRef<Limbs>({ legs: [null, null], arms: [null, null] });
+  const limbs = useRef<Limbs>({ legs: [null, null], arms: [null, null], leaf: null, apple: null });
   const stride = useRef({ phase: 0, amount: 0 });
+  const sit = useRef(0);
   const faceMat = useRef<MeshStandardMaterial>(null);
   const blink = useRef({ next: 2.5, until: 0 });
 
@@ -79,15 +90,30 @@ export function CharacterModel({
     const swing = Math.sin(w.phase) * 0.75 * w.amount;
     const [legL, legR] = limbs.current.legs;
     const [armL, armR] = limbs.current.arms;
-    if (legL) legL.rotation.x = swing;
-    if (legR) legR.rotation.x = -swing;
-    if (armL) armL.rotation.x = -swing * 0.8;
-    if (armR) armR.rotation.x = swing * 0.8;
+
+    // Sitting blends in over a few frames: legs forward, hands on the lap, body up on the seat.
+    const m = motion?.current;
+    sit.current += ((m?.sitting ? 1 : 0) - sit.current) * Math.min(1, delta * 8);
+    const s = sit.current;
+    const action = m?.action;
+    const pose = action ? poseAt(action.kind, performance.now() / 1000 - action.start) : REST_POSE;
+
+    if (legL) legL.rotation.x = mix(swing, -1.4, s) + pose.legL;
+    if (legR) legR.rotation.x = mix(-swing, -1.4, s) + pose.legR;
+    if (armL) armL.rotation.set(mix(-swing * 0.8, -0.35, s) + pose.armL[0], 0, pose.armL[1]);
+    if (armR) armR.rotation.set(mix(swing * 0.8, -0.35, s) + pose.armR[0], 0, pose.armR[1]);
+    if (limbs.current.leaf) limbs.current.leaf.visible = pose.holding === 'leaf';
+    if (limbs.current.apple) {
+      limbs.current.apple.visible = pose.holding === 'apple';
+      limbs.current.apple.scale.setScalar(pose.appleScale);
+    }
 
     if (root.current) {
       const idle = Math.sin(t * 1.6) * 0.008;
       const bounce = Math.abs(Math.sin(w.phase)) * 0.05 * w.amount;
-      root.current.position.y = idle * (1 - w.amount) + bounce;
+      root.current.position.y = idle * (1 - w.amount) + bounce + s * 0.1 + pose.rootY;
+      root.current.position.z = pose.rootZ;
+      root.current.rotation.x = pose.lean;
     }
     if (body.current) body.current.scale.y = 1 + Math.sin(t * 1.6) * 0.012 * (1 - w.amount);
     // Blink every few seconds.
@@ -286,8 +312,51 @@ function Arms({ skin, sleeve, limbs }: { skin: string; sleeve: string; limbs: Re
             <sphereGeometry args={[0.064, 12, 10]} />
             <Mat color={skin} flat={false} />
           </mesh>
+          {side === 1 && <HeldItems limbs={limbs} />}
         </group>
       ))}
+    </>
+  );
+}
+
+const mix = (a: number, b: number, t: number) => a + (b - a) * t;
+
+/** A leaf and an apple in the hand, shown by the pose that needs them. */
+function HeldItems({ limbs }: { limbs: RefObject<Limbs> }) {
+  return (
+    <>
+      <group
+        position={[0.06, -0.4, 0.05]}
+        visible={false}
+        ref={(g) => {
+          limbs.current.leaf = g;
+        }}
+      >
+        <mesh rotation={[0.3, 0, 0.5]} scale={[1, 1.6, 0.25]}>
+          <sphereGeometry args={[0.07, 8, 6]} />
+          <Mat color="#d98b2b" />
+        </mesh>
+        <mesh position={[-0.03, -0.1, 0]} rotation={[0, 0, 0.5]}>
+          <cylinderGeometry args={[0.006, 0.006, 0.08, 4]} />
+          <Mat color="#6b4a2b" />
+        </mesh>
+      </group>
+      <group
+        position={[0.06, -0.39, 0.06]}
+        visible={false}
+        ref={(g) => {
+          limbs.current.apple = g;
+        }}
+      >
+        <mesh>
+          <sphereGeometry args={[0.075, 12, 10]} />
+          <Mat color="#c8352b" flat={false} />
+        </mesh>
+        <mesh position={[0, 0.08, 0]}>
+          <cylinderGeometry args={[0.006, 0.006, 0.04, 4]} />
+          <Mat color="#5a3b22" />
+        </mesh>
+      </group>
     </>
   );
 }

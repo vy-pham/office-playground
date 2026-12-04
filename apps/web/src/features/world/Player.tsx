@@ -2,8 +2,10 @@ import {
   type Character,
   COURTYARD,
   COURTYARD_SPAWN,
+  interactableById,
   moveCircle,
   nearbyGate,
+  nearestInteractable,
   PLAYER_RADIUS,
   type Vec2,
 } from '@playground/shared';
@@ -11,9 +13,12 @@ import { useFrame } from '@react-three/fiber';
 import { useEffect, useRef } from 'react';
 import type { Group, Mesh } from 'three';
 import { CharacterModel, type CharacterMotion } from '../character/CharacterModel';
+import { EMOTE_SECONDS } from '../character/poses';
+import { nowSeconds } from './fx';
 import { camera, cancelRoute, goTo, player, readMove, route, useWorldUi } from './input';
+import { arrive } from './interact';
 import { setAnchor } from './labels';
-import { reportPose } from './presence';
+import { apples, reportPose, standUp } from './presence';
 
 const WALK_SPEED = 3.2;
 const RUN_SPEED = 6;
@@ -32,6 +37,13 @@ const STUCK_AFTER = 0.8;
 /** Closest the character has come to the current target, and for how long it has not improved. */
 const progress = { target: null as unknown, best: Number.POSITIVE_INFINITY, since: 0 };
 
+/** Ends the route and does whatever was clicked, if anything. */
+function finishRoute(s: Vec2) {
+  const then = route.onArrive;
+  cancelRoute();
+  arrive(then, s);
+}
+
 /** Direction (unit vector, or zero when done) towards the next click-to-move waypoint. */
 function followRoute(s: { x: number; z: number }, dt: number) {
   if (progress.target !== route.target) {
@@ -48,7 +60,7 @@ function followRoute(s: { x: number; z: number }, dt: number) {
     wp = route.points[route.index];
   }
   if (!wp || !route.target) {
-    cancelRoute();
+    finishRoute(s);
     return { x: 0, z: 0, run: false };
   }
 
@@ -66,7 +78,7 @@ function followRoute(s: { x: number; z: number }, dt: number) {
   } else {
     progress.since += dt;
     if (progress.since > STUCK_AFTER) {
-      cancelRoute();
+      finishRoute(s);
       return { x: 0, z: 0, run: false };
     }
   }
@@ -79,7 +91,15 @@ function followRoute(s: { x: number; z: number }, dt: number) {
   return { x: (dx / d) * ease, z: (dz / d) * ease, run: left > RUN_IF_FURTHER_THAN };
 }
 
-/** The local player's character: reads input, moves with collisions, faces where it goes. */
+const turnTowards = (from: number, to: number, k: number) => {
+  const diff = Math.atan2(Math.sin(to - from), Math.cos(to - from));
+  return from + diff * k;
+};
+
+/**
+ * The local player's character: reads input, moves with collisions, faces where it goes,
+ * sits on benches and plays actions the server confirmed.
+ */
 export function Player({ character }: { character: Character }) {
   const group = useRef<Group>(null);
   const motion = useRef<CharacterMotion>({ speed: 0 });
@@ -108,9 +128,12 @@ export function Player({ character }: { character: Character }) {
       player.teleport = null;
       player.x = s.x;
       player.z = s.z;
-      // Clicked somewhere before the server placed us: plan again from the new spot.
+      // Clicked somewhere before the server placed us (or while seated): plan again from
+      // the new spot, keeping what to do on arrival.
       const target = route.target;
-      if (!target || !goTo(target)) cancelRoute();
+      const then = route.onArrive;
+      if (player.seat || !target || !goTo(target)) cancelRoute();
+      else route.onArrive = then;
     }
     const move = readMove();
 
@@ -120,8 +143,16 @@ export function Player({ character }: { character: Character }) {
     let wx = move.x * cos + move.z * sin;
     let wz = -move.x * sin + move.z * cos;
     let top = move.run ? RUN_SPEED : WALK_SPEED;
+    const wantsToMove = Math.hypot(wx, wz) > 0.1;
 
-    if (Math.hypot(wx, wz) > 0.1) {
+    if (player.seat) {
+      // Seated: stay on the bench. Walking or clicking somewhere gets up first.
+      if (wantsToMove || route.target) standUp();
+      wx = 0;
+      wz = 0;
+      s.vx = 0;
+      s.vz = 0;
+    } else if (wantsToMove) {
       // Keys or the stick take over from a click-to-move route.
       if (route.target) cancelRoute();
     } else if (route.target) {
@@ -130,46 +161,71 @@ export function Player({ character }: { character: Character }) {
       wz = steer.z;
       top = steer.run ? RUN_SPEED : WALK_SPEED;
     }
+    const moving = Math.hypot(wx, wz) > 0.1;
 
-    const k = Math.min(1, dt * ACCEL);
-    s.vx += (wx * top - s.vx) * k;
-    s.vz += (wz * top - s.vz) * k;
-    if (Math.abs(s.vx) < 0.01 && Math.abs(s.vz) < 0.01) {
-      s.vx = 0;
-      s.vz = 0;
+    let moved = 0;
+    if (!player.seat) {
+      const k = Math.min(1, dt * ACCEL);
+      s.vx += (wx * top - s.vx) * k;
+      s.vz += (wz * top - s.vz) * k;
+      if (Math.abs(s.vx) < 0.01 && Math.abs(s.vz) < 0.01) {
+        s.vx = 0;
+        s.vz = 0;
+      }
+      const next = moveCircle(
+        { x: s.x, z: s.z },
+        { x: s.vx * dt, z: s.vz * dt },
+        PLAYER_RADIUS,
+        COURTYARD,
+      );
+      moved = Math.hypot(next.x - s.x, next.z - s.z);
+      s.x = next.x;
+      s.z = next.z;
     }
-
-    const next = moveCircle(
-      { x: s.x, z: s.z },
-      { x: s.vx * dt, z: s.vz * dt },
-      PLAYER_RADIUS,
-      COURTYARD,
-    );
-    const moved = Math.hypot(next.x - s.x, next.z - s.z);
-    s.x = next.x;
-    s.z = next.z;
     player.x = s.x;
     player.z = s.z;
-    player.facing = s.facing;
-    setAnchor('self', s.x, 2.1, s.z);
+    setAnchor('self', s.x, player.seat ? 1.85 : 2.1, s.z);
     // Speed actually achieved (zero when pushing against a wall), drives the walk cycle.
     motion.current.speed = dt > 0 ? moved / dt : 0;
 
-    if (Math.hypot(wx, wz) > 0.1) {
-      const target = Math.atan2(wx, wz);
-      let diff = target - s.facing;
-      diff = Math.atan2(Math.sin(diff), Math.cos(diff));
-      s.facing += diff * Math.min(1, dt * TURN);
+    // Moving cancels an action in progress; otherwise it plays out.
+    if (moving) {
+      player.emote = null;
+      player.faceTo = null;
     }
+    const emote = player.emote;
+    if (emote && nowSeconds() - emote.start > EMOTE_SECONDS[emote.kind]) player.emote = null;
+    motion.current.action = player.emote;
+    motion.current.sitting = !!player.seat;
+
+    if (moving) {
+      s.facing = turnTowards(s.facing, Math.atan2(wx, wz), Math.min(1, dt * TURN));
+    } else if (player.faceTo !== null) {
+      s.facing = turnTowards(s.facing, player.faceTo, Math.min(1, dt * TURN));
+      if (
+        Math.abs(
+          Math.atan2(Math.sin(player.faceTo - s.facing), Math.cos(player.faceTo - s.facing)),
+        ) < 0.01
+      )
+        player.faceTo = null;
+    }
+    player.facing = s.facing;
 
     if (group.current) {
       group.current.position.set(s.x, 0, s.z);
       group.current.rotation.y = s.facing;
     }
-    reportPose(s.x, s.z, s.facing, motion.current.speed, performance.now());
+    if (!player.seat) reportPose(s.x, s.z, s.facing, motion.current.speed, performance.now());
 
+    const ui = useWorldUi.getState();
     const gate = nearbyGate(s);
-    if (gate !== useWorldUi.getState().nearGate) useWorldUi.setState({ nearGate: gate });
+    const near = player.seat
+      ? interactableById(player.seat)
+      : nearestInteractable(s, apples.values());
+    const focus = near ? { id: near.id, kind: near.kind } : null;
+    if (gate !== ui.nearGate || focus?.id !== ui.focus?.id || ui.seated !== !!player.seat) {
+      useWorldUi.setState({ nearGate: gate, focus, seated: !!player.seat });
+    }
   });
 
   return (

@@ -1,14 +1,17 @@
 import {
+  type ActionId,
   buildNavGrid,
   COURTYARD,
   COURTYARD_SPAWN,
   findPath,
   type GateId,
+  type InteractableKind,
   type NavGrid,
   PLAYER_RADIUS,
   type Vec2,
 } from '@playground/shared';
 import { create } from 'zustand';
+import type { EmoteKind } from '../character/poses';
 
 /**
  * Per-frame state lives in plain mutable objects (read in useFrame, never re-renders React).
@@ -43,6 +46,14 @@ export const player = {
   facing: COURTYARD_SPAWN.facing as number,
   /** Set to move the player instantly (e.g. the server's starting place); Player applies it. */
   teleport: null as { x: number; z: number; facing: number } | null,
+  /** The seat we sit on (as the server says). */
+  seat: null as string | null,
+  /** Asked the server to stand up, waiting for the answer. */
+  standing: false,
+  /** Playing a one-off animation (hug, kick…). */
+  emote: null as { kind: EmoteKind; start: number } | null,
+  /** Turn to this facing (the target of an action). */
+  faceTo: null as number | null,
 };
 
 /** Click-to-move: the waypoints still ahead, and where the click landed. */
@@ -50,6 +61,8 @@ export const route = {
   points: [] as Vec2[],
   index: 0,
   target: null as Vec2 | null,
+  /** Something to do on arrival (clicked a bench: sit on it). */
+  onArrive: null as { id: string; action: ActionId } | null,
 };
 
 let grid: NavGrid | null = null;
@@ -66,6 +79,7 @@ export function goTo(to: Vec2): boolean {
   route.points = path;
   route.index = 0;
   route.target = path[path.length - 1] as Vec2;
+  route.onArrive = null;
   return true;
 }
 
@@ -73,6 +87,7 @@ export function cancelRoute() {
   route.points = [];
   route.index = 0;
   route.target = null;
+  route.onArrive = null;
 }
 
 const MOVE_KEYS: Record<string, [number, number]> = {
@@ -169,7 +184,12 @@ export function bindKeyboard(): () => void {
 }
 
 /** What the HUD needs to know about the world. */
-export const useWorldUi = create<{ nearGate: GateId | null }>(() => ({ nearGate: null }));
+export const useWorldUi = create<{
+  nearGate: GateId | null;
+  /** The thing within reach that the action prompt is about. */
+  focus: { id: string; kind: InteractableKind } | null;
+  seated: boolean;
+}>(() => ({ nearGate: null, focus: null, seated: false }));
 
 if (import.meta.env.DEV) {
   // Lets browser automation read where the player is.
