@@ -11,6 +11,7 @@ import {
   MOVE_INTERVAL_MS,
   type PlayerView,
   type ServerMessage,
+  type StatusKind,
   type StickView,
 } from '@playground/shared';
 import { create } from 'zustand';
@@ -100,6 +101,8 @@ export interface Remote {
   seat: string | null;
   holding: string | null;
   emote: { kind: EmoteKind; start: number } | null;
+  status: StatusKind;
+  away: boolean;
 }
 
 /** Where the server says an animal is; the scene eases towards it. */
@@ -156,6 +159,8 @@ const remoteFrom = (p: PlayerView): Remote => ({
   seat: p.seat,
   holding: p.holding,
   emote: null,
+  status: p.status.kind,
+  away: p.away,
 });
 
 function setAnimals(list: AnimalTuple[]) {
@@ -357,6 +362,8 @@ function handle(msg: ServerMessage) {
         if (r.seat !== p.seat)
           Object.assign(r, { x: p.x, z: p.z, facing: p.facing, seat: p.seat, emote: null });
         r.holding = p.holding;
+        r.status = p.status.kind;
+        r.away = p.away;
       }
       usePresence.setState((s) => ({ players: { ...s.players, [p.id]: p } }));
       return;

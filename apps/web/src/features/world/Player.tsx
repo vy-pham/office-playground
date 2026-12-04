@@ -14,6 +14,7 @@ import {
 import { useFrame } from '@react-three/fiber';
 import { useEffect, useRef } from 'react';
 import type { Group, Mesh } from 'three';
+import { useSession } from '../../stores/session';
 import { CharacterModel, type CharacterMotion } from '../character/CharacterModel';
 import { EMOTE_SECONDS } from '../character/poses';
 import { nowSeconds } from './fx';
@@ -213,6 +214,9 @@ export function Player({ character }: { character: Character }) {
     motion.current.action = player.emote;
     motion.current.sitting = !!player.seat;
     motion.current.carry = carryOf(player.holding);
+    motion.current.mood = usePresence.getState().selfAway
+      ? 'away'
+      : (useSession.getState().user?.status.kind ?? null);
 
     if (moving) {
       s.facing = turnTowards(s.facing, Math.atan2(wx, wz), Math.min(1, dt * TURN));

@@ -113,7 +113,7 @@ export function Hud({
 
       <div className="flex flex-col items-center gap-3">
         <ConnectionNotice />
-        <StatusChip />
+        {!statusOpen && <StatusChip />}
         <Toast />
         <ActionPrompt />
         {nearGate && nearGate !== 'main' && (
@@ -193,6 +193,7 @@ function ToolButton({
       onClick={onClick}
       aria-pressed={active}
       title={label}
+      aria-label={label}
       className={`relative flex h-11 items-center gap-2 rounded-full px-3.5 font-semibold text-sm transition sm:px-4 ${
         active ? 'bg-ink text-cream' : 'text-ink hover:bg-ink/5'
       }`}

@@ -12,6 +12,7 @@ import {
   Vector3,
 } from 'three';
 import { drawFace, FACE_CANVAS } from './faceTexture';
+import { type Mood, moodPose } from './moods';
 import { type EmoteKind, poseAt, REST_POSE } from './poses';
 
 /**
@@ -48,6 +49,8 @@ export interface CharacterMotion {
   action?: { kind: EmoteKind; start: number } | null;
   /** In the hands: a stick (held at the side) or a cat (in both arms). */
   carry?: 'stick' | 'cat' | 'seeds' | 'fishfood' | null;
+  /** Status animation played while standing still or sitting (laptop, tea…). */
+  mood?: Mood | null;
 }
 
 type Limbs = {
@@ -58,6 +61,12 @@ type Limbs = {
   stick: Group | null;
   seeds: Group | null;
   fishfood: Group | null;
+  phone: Group | null;
+  cup: Group | null;
+  steam: Group | null;
+  laptop: Group | null;
+  headphones: Group | null;
+  headset: Group | null;
 };
 
 export function CharacterModel({
@@ -79,7 +88,16 @@ export function CharacterModel({
     stick: null,
     seeds: null,
     fishfood: null,
+    phone: null,
+    cup: null,
+    steam: null,
+    laptop: null,
+    headphones: null,
+    headset: null,
   });
+  const head = useRef<Group>(null);
+  /** How far into the status animation (0 = walking normally, 1 = fully in it). */
+  const moodBlend = useRef(0);
   const stride = useRef({ phase: 0, amount: 0 });
   const sit = useRef(0);
   const faceMat = useRef<MeshStandardMaterial>(null);
@@ -113,16 +131,61 @@ export function CharacterModel({
 
     if (legL) legL.rotation.x = mix(swing, -1.4, s) + pose.legL;
     if (legR) legR.rotation.x = mix(-swing, -1.4, s) + pose.legR;
+    // Status animation: only standing still or sitting, hands free, nothing else playing.
+    const still = speed < 0.15 && !action && !m?.carry;
+    moodBlend.current += ((m?.mood && still ? 1 : 0) - moodBlend.current) * Math.min(1, delta * 4);
+    const k = moodBlend.current;
+    const mood = m?.mood && k > 0.01 ? moodPose(m.mood, t, s > 0.5) : null;
+    const shown = (on: boolean | undefined) => !!mood && !!on && k > 0.5;
+
     // A cat is held in both arms, which then do not swing.
     const cat = m?.carry === 'cat' && !action;
     if (armL) {
       if (cat) armL.rotation.set(-1.0, 0, 0.55);
-      else armL.rotation.set(mix(-swing * 0.8, -0.35, s) + pose.armL[0], 0, pose.armL[1]);
+      else {
+        const x = mix(-swing * 0.8, -0.35, s) + pose.armL[0];
+        armL.rotation.set(
+          mood ? mix(x, mood.armL[0], k) : x,
+          0,
+          mood ? mix(pose.armL[1], mood.armL[1], k) : pose.armL[1],
+        );
+      }
     }
     if (armR) {
       if (cat) armR.rotation.set(-1.0, 0, -0.55);
-      else armR.rotation.set(mix(swing * 0.8, -0.35, s) + pose.armR[0], 0, pose.armR[1]);
+      else {
+        const x = mix(swing * 0.8, -0.35, s) + pose.armR[0];
+        armR.rotation.set(
+          mood ? mix(x, mood.armR[0], k) : x,
+          0,
+          mood ? mix(pose.armR[1], mood.armR[1], k) : pose.armR[1],
+        );
+      }
     }
+    if (head.current) {
+      head.current.rotation.x = mood ? mood.head[0] * k : 0;
+      head.current.rotation.z = mood ? mood.head[1] * k : 0;
+    }
+    const L = limbs.current;
+    if (L.phone) L.phone.visible = shown(mood?.phone);
+    if (L.cup) L.cup.visible = shown(mood?.cup);
+    if (L.steam) {
+      L.steam.visible = shown(mood?.cup) && !mood?.sipping;
+      L.steam.children.forEach((puff, i) => {
+        const e = (t * 0.6 + i / 3) % 1;
+        puff.position.set(Math.sin(t * 2 + i) * 0.015, 0.06 + e * 0.16, 0);
+        puff.scale.setScalar(0.6 + e * 0.8);
+      });
+    }
+    if (L.laptop) {
+      L.laptop.visible = shown(mood?.laptop);
+      // On the forearm when standing, on the lap when sitting.
+      L.laptop.position.set(0, s > 0.5 ? 0.5 : 0.72, s > 0.5 ? 0.3 : 0.31);
+    }
+    // Focus puts headphones on (unless the character already wears some).
+    if (L.headphones)
+      L.headphones.visible = shown(mood?.headphones) && character.accessory !== 'headphones';
+    if (L.headset) L.headset.visible = shown(mood?.headset);
     if (limbs.current.seeds) limbs.current.seeds.visible = m?.carry === 'seeds';
     if (limbs.current.fishfood) limbs.current.fishfood.visible = m?.carry === 'fishfood';
     if (limbs.current.stick) {
@@ -160,13 +223,14 @@ export function CharacterModel({
       <group ref={body}>
         <Outfit kind={character.outfit} color={outfit} limbs={limbs} />
         <Arms skin={skin} sleeve={outfit} limbs={limbs} />
+        <Laptop limbs={limbs} />
         <mesh position={[0, 0.9, 0]}>
           <cylinderGeometry args={[0.08, 0.09, 0.12, 10]} />
           <Mat color={skin} flat={false} />
         </mesh>
       </group>
 
-      <group position={[0, HEAD_Y, 0]}>
+      <group ref={head} position={[0, HEAD_Y, 0]}>
         <mesh>
           <sphereGeometry args={[HEAD_R, 32, 24]} />
           <Mat color={skin} flat={false} />
@@ -195,6 +259,7 @@ export function CharacterModel({
         </mesh>
         <Hair style={character.hairStyle} color={hair} underHat={character.accessory === 'hat'} />
         <Accessory kind={character.accessory} />
+        <StatusHeadwear limbs={limbs} />
       </group>
     </group>
   );
@@ -347,6 +412,87 @@ function Arms({ skin, sleeve, limbs }: { skin: string; sleeve: string; limbs: Re
 
 const mix = (a: number, b: number, t: number) => a + (b - a) * t;
 
+/** An open laptop in front of the chest (or on the lap), screen glowing. */
+function Laptop({ limbs }: { limbs: RefObject<Limbs> }) {
+  return (
+    <group
+      visible={false}
+      ref={(g) => {
+        limbs.current.laptop = g;
+      }}
+    >
+      <mesh>
+        <boxGeometry args={[0.34, 0.022, 0.24]} />
+        <Mat color="#4a4f55" />
+      </mesh>
+      <mesh position={[0, 0.013, 0.01]}>
+        <boxGeometry args={[0.3, 0.004, 0.13]} />
+        <Mat color="#2c3034" />
+      </mesh>
+      {/* The lid, hinged at the far edge and tilted back towards the person. */}
+      <group position={[0, 0.01, 0.12]} rotation={[0.35, 0, 0]}>
+        <mesh position={[0, 0.11, 0]}>
+          <boxGeometry args={[0.34, 0.22, 0.014]} />
+          <Mat color="#4a4f55" />
+        </mesh>
+        <mesh position={[0, 0.11, -0.009]}>
+          <boxGeometry args={[0.3, 0.18, 0.002]} />
+          <meshStandardMaterial color="#a9d8ff" emissive="#7fc3ff" emissiveIntensity={0.9} />
+        </mesh>
+      </group>
+    </group>
+  );
+}
+
+/** Headphones for focus and a headset with a mic for meetings. */
+function StatusHeadwear({ limbs }: { limbs: RefObject<Limbs> }) {
+  return (
+    <>
+      <group
+        visible={false}
+        ref={(g) => {
+          limbs.current.headphones = g;
+        }}
+      >
+        <mesh>
+          <torusGeometry args={[0.405, 0.028, 8, 28, Math.PI]} />
+          <Mat color="#2c3034" />
+        </mesh>
+        {[-1, 1].map((side) => (
+          <mesh key={side} position={[side * 0.39, -0.03, 0]} rotation={[0, 0, Math.PI / 2]}>
+            <cylinderGeometry args={[0.115, 0.115, 0.09, 14]} />
+            <Mat color="#3e6fb0" />
+          </mesh>
+        ))}
+      </group>
+      <group
+        visible={false}
+        ref={(g) => {
+          limbs.current.headset = g;
+        }}
+      >
+        <mesh rotation={[0, 0, 0.15]}>
+          <torusGeometry args={[0.39, 0.016, 6, 24, Math.PI]} />
+          <Mat color="#2c3034" />
+        </mesh>
+        <mesh position={[-0.38, -0.04, 0]} rotation={[0, 0, Math.PI / 2]}>
+          <cylinderGeometry args={[0.08, 0.08, 0.06, 12]} />
+          <Mat color="#2c3034" />
+        </mesh>
+        {/* Mic boom along the cheek to the mouth. */}
+        <mesh position={[-0.33, -0.16, 0.17]} rotation={[0.9, 0.5, 0]}>
+          <cylinderGeometry args={[0.01, 0.01, 0.3, 5]} />
+          <Mat color="#2c3034" />
+        </mesh>
+        <mesh position={[-0.22, -0.25, 0.3]}>
+          <sphereGeometry args={[0.025, 6, 5]} />
+          <Mat color="#b5452f" />
+        </mesh>
+      </group>
+    </>
+  );
+}
+
 /** A leaf and an apple in the hand, shown by the pose that needs them. */
 function HeldItems({ limbs }: { limbs: RefObject<Limbs> }) {
   return (
@@ -416,6 +562,52 @@ function HeldItems({ limbs }: { limbs: RefObject<Limbs> }) {
           <coneGeometry args={[0.035, 0.06, 6]} />
           <Mat color="#b89a63" />
         </mesh>
+      </group>
+      <group
+        position={[0.05, -0.4, 0.06]}
+        rotation={[-0.6, 0, 0]}
+        visible={false}
+        ref={(g) => {
+          limbs.current.phone = g;
+        }}
+      >
+        <mesh>
+          <boxGeometry args={[0.075, 0.14, 0.014]} />
+          <Mat color="#23262a" />
+        </mesh>
+        <mesh position={[0, 0, -0.008]}>
+          <boxGeometry args={[0.064, 0.122, 0.002]} />
+          <meshStandardMaterial color="#cfe8ff" emissive="#9fd0ff" emissiveIntensity={0.8} />
+        </mesh>
+      </group>
+      <group
+        position={[0.05, -0.38, 0.07]}
+        visible={false}
+        ref={(g) => {
+          limbs.current.cup = g;
+        }}
+      >
+        {/* A small tea bowl (chén trà) with tea in it, and steam. */}
+        <mesh position={[0, 0.03, 0]}>
+          <cylinderGeometry args={[0.055, 0.04, 0.06, 12]} />
+          <Mat color="#f1ece2" flat={false} />
+        </mesh>
+        <mesh position={[0, 0.058, 0]}>
+          <cylinderGeometry args={[0.048, 0.048, 0.004, 12]} />
+          <Mat color="#b98a3e" />
+        </mesh>
+        <group
+          ref={(g) => {
+            limbs.current.steam = g;
+          }}
+        >
+          {[0, 1, 2].map((i) => (
+            <mesh key={i}>
+              <sphereGeometry args={[0.018, 6, 5]} />
+              <meshBasicMaterial color="#ffffff" transparent opacity={0.45} depthWrite={false} />
+            </mesh>
+          ))}
+        </group>
       </group>
       <group
         position={[0.06, -0.39, 0.06]}

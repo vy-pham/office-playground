@@ -70,7 +70,7 @@ export function StatusPanel({ onClose }: { onClose: () => void }) {
   };
 
   return (
-    <Glass className="pointer-events-auto w-full animate-rise p-3 sm:w-[22rem]">
+    <Glass className="pointer-events-auto max-h-[60vh] w-full animate-rise overflow-y-auto p-3 sm:w-[22rem]">
       <form onSubmit={submit} className="space-y-3">
         <h2 className="px-1 font-semibold text-sm">{t('status.title')}</h2>
         <div className="grid grid-cols-2 gap-1.5">
