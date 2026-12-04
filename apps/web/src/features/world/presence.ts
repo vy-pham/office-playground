@@ -1,6 +1,8 @@
 import {
   type ActionError,
   type ActionId,
+  type AnimalState,
+  type AnimalTuple,
   type AppleView,
   CHAT_HISTORY,
   type ChatMessage,
@@ -8,11 +10,12 @@ import {
   MOVE_INTERVAL_MS,
   type PlayerView,
   type ServerMessage,
+  type StickView,
 } from '@playground/shared';
 import { create } from 'zustand';
 import { API_URL } from '../../lib/config';
 import { api } from '../../stores/session';
-import type { EmoteKind } from '../character/poses';
+import { ACTION_POSE, type EmoteKind } from '../character/poses';
 import { nowSeconds, shakeTree } from './fx';
 import { player } from './input';
 import { removeAnchor } from './labels';
@@ -57,9 +60,22 @@ interface PresenceState {
   toast: { key: ToastKey; n: number } | null;
   /** Lantern id → lit, for the UI (the scene reads `lanterns`). */
   lit: Record<string, boolean>;
+  /** Every stick (a handful), for rendering. */
+  sticks: StickView[];
+  /** Seat id → the cat curled up on it, for the action prompt. */
+  catSeats: Record<string, string>;
 }
 
-export type ToastKey = ActionError | 'leaf' | 'apple' | 'appleFell' | 'noApple';
+export type ToastKey =
+  | ActionError
+  | 'leaf'
+  | 'apple'
+  | 'appleFell'
+  | 'noApple'
+  | 'stick'
+  | 'petDog'
+  | 'cat'
+  | 'shoo';
 
 export interface AppleState extends AppleView {
   /** When it started falling (s); 0 = already on the ground when we arrived. */
@@ -72,7 +88,18 @@ export interface Remote {
   facing: number;
   speed: number;
   seat: string | null;
+  holding: string | null;
   emote: { kind: EmoteKind; start: number } | null;
+}
+
+/** Where the server says an animal is; the scene eases towards it. */
+export interface AnimalTarget {
+  x: number;
+  y: number;
+  z: number;
+  facing: number;
+  state: AnimalState;
+  link: string;
 }
 
 export const usePresence = create<PresenceState>(() => ({
@@ -87,7 +114,16 @@ export const usePresence = create<PresenceState>(() => ({
   apples: [],
   toast: null,
   lit: {},
+  sticks: [],
+  catSeats: {},
 }));
+
+/** Animal id → latest state from the server. */
+export const animals = new Map<string, AnimalTarget>();
+/** Sticks by id, for reach checks. */
+export const sticks = new Map<string, StickView>();
+/** Sticks in the air: where they were thrown from, and when (s). */
+export const thrownSticks = new Map<string, { from: { x: number; z: number }; start: number }>();
 
 /** Lantern id → lit (read by the sky every frame). */
 export const lanterns = new Map<string, boolean>();
@@ -103,8 +139,30 @@ const remoteFrom = (p: PlayerView): Remote => ({
   facing: p.facing,
   speed: p.speed,
   seat: p.seat,
+  holding: p.holding,
   emote: null,
 });
+
+function setAnimals(list: AnimalTuple[]) {
+  for (const [id, x, y, z, facing, state, link] of list) {
+    animals.set(id, { x, y, z, facing, state, link });
+  }
+  const catSeats: Record<string, string> = {};
+  for (const [id, a] of animals) {
+    if (a.state === 'lie' && a.link.startsWith('seat:')) catSeats[a.link] = id;
+  }
+  const before = usePresence.getState().catSeats;
+  const same =
+    Object.keys(before).length === Object.keys(catSeats).length &&
+    Object.entries(catSeats).every(([k, v]) => before[k] === v);
+  if (!same) usePresence.setState({ catSeats });
+}
+
+function setSticks(list: StickView[]) {
+  sticks.clear();
+  for (const s of list) sticks.set(s.id, s);
+  usePresence.setState({ sticks: list });
+}
 
 let socket: WebSocket | null = null;
 let running = false;
@@ -224,8 +282,12 @@ function handle(msg: ServerMessage) {
       welcomed = true;
       sent.x = Number.NaN;
       player.seat = you.seat;
+      player.holding = you.holding;
       player.standing = false;
       remotes.clear();
+      animals.clear();
+      setAnimals(msg.world.animals);
+      setSticks(msg.world.sticks);
       const players: Record<string, PlayerView> = {};
       for (const p of msg.players) {
         players[p.id] = p;
@@ -256,18 +318,23 @@ function handle(msg: ServerMessage) {
           player.emote = null;
           player.teleport = { x: p.x, z: p.z, facing: p.facing };
         }
+        player.holding = p.holding;
         return;
       }
       const r = remotes.get(p.id);
       if (!r) remotes.set(p.id, remoteFrom(p));
-      else if (r.seat !== p.seat)
-        Object.assign(r, { x: p.x, z: p.z, facing: p.facing, seat: p.seat, emote: null });
+      else {
+        if (r.seat !== p.seat)
+          Object.assign(r, { x: p.x, z: p.z, facing: p.facing, seat: p.seat, emote: null });
+        r.holding = p.holding;
+      }
       usePresence.setState((s) => ({ players: { ...s.players, [p.id]: p } }));
       return;
     }
     case 'emote': {
       const self = msg.id === usePresence.getState().selfId;
-      const emote = { kind: msg.action, start: nowSeconds() };
+      const kind = ACTION_POSE[msg.action];
+      const emote = kind ? { kind, start: nowSeconds() } : null;
       if (self) {
         player.emote = emote;
         player.faceTo = msg.facing;
@@ -285,9 +352,21 @@ function handle(msg: ServerMessage) {
         if (self) toast('apple');
       }
       if (msg.action === 'pickLeaf' && self) toast('leaf');
+      if (self && msg.action === 'pickStick') toast('stick');
+      if (self && msg.action === 'petDog') toast('petDog');
+      if (self && msg.action === 'pickCat') toast('cat');
+      if (self && msg.action === 'shooCat') toast('shoo');
       usePresence.setState({ apples: [...apples.values()] });
       return;
     }
+    case 'animals':
+      setAnimals(msg.animals);
+      return;
+    case 'sticks':
+      if (msg.thrown)
+        thrownSticks.set(msg.thrown.id, { from: msg.thrown.from, start: nowSeconds() });
+      setSticks(msg.sticks);
+      return;
     case 'lantern':
       lanterns.set(msg.id, msg.lit);
       usePresence.setState((s) => ({ lit: { ...s.lit, [msg.id]: msg.lit } }));
@@ -416,6 +495,8 @@ export function reportPose(x: number, z: number, angle: number, speed: number, n
 if (import.meta.env.DEV) {
   const w = window as unknown as { __playground?: Record<string, unknown> };
   w.__playground = {
+    animals,
+    sticks,
     ...w.__playground,
     presence: usePresence,
     remotes,

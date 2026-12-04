@@ -34,7 +34,7 @@ export class CourtyardThings {
     private readonly random: () => number = Math.random,
   ) {}
 
-  state(): WorldState {
+  state(): Omit<WorldState, 'animals' | 'sticks'> {
     this.expireApples();
     return {
       lanterns: Object.fromEntries(this.lanterns),

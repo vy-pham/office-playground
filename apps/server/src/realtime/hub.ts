@@ -51,7 +51,7 @@ export class RealtimeHub {
     this.wss.on('connection', (ws) => this.onConnection(ws));
     this.timers.push(
       setInterval(() => {
-        for (const room of this.rooms.values()) room.flushMoves();
+        for (const room of this.rooms.values()) room.tick();
       }, MOVE_INTERVAL_MS),
       setInterval(() => this.heartbeat(), HEARTBEAT_MS),
     );
@@ -187,6 +187,7 @@ export class RealtimeHub {
         facing: 0,
         speed: 0,
         seat: null,
+        holding: null,
       },
       dirty: false,
       lastMoveAt: now,

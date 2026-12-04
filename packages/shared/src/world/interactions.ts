@@ -7,15 +7,38 @@ import { COURTYARD_BOUNDS, COURTYARD_PROPS, type Prop } from './courtyard';
  * the client uses it for prompts and click targets.
  */
 
-export type InteractableKind = 'seat' | 'lantern' | 'tree' | 'apple';
-export type ActionId = 'sit' | 'toggle' | 'hug' | 'pickLeaf' | 'kick' | 'pickApple';
+export type InteractableKind = 'seat' | 'lantern' | 'tree' | 'apple' | 'stick' | 'dog' | 'cat';
 
+export const ACTION_IDS = [
+  'sit',
+  'toggle',
+  'hug',
+  'pickLeaf',
+  'kick',
+  'pickApple',
+  'pickStick',
+  'throwStick',
+  'petDog',
+  'pickCat',
+  'shooCat',
+  'putCat',
+] as const;
+export type ActionId = (typeof ACTION_IDS)[number];
+
+/** What you can do to each kind of thing (throwing and putting down are about what you hold). */
 export const ACTIONS: Record<InteractableKind, ActionId[]> = {
   seat: ['sit'],
   lantern: ['toggle'],
   tree: ['hug', 'pickLeaf', 'kick'],
   apple: ['pickApple'],
+  stick: ['pickStick'],
+  dog: ['petDog'],
+  cat: ['pickCat', 'shooCat'],
 };
+
+/** Things that move or come and go: matched by id prefix, not in the static list. */
+export const isDynamicKind = (kind: InteractableKind) =>
+  kind === 'apple' || kind === 'stick' || kind === 'dog' || kind === 'cat';
 
 /** How close (m, from the thing's centre or trunk surface) the player must be to use it. */
 export const REACH: Record<InteractableKind, number> = {
@@ -23,6 +46,9 @@ export const REACH: Record<InteractableKind, number> = {
   lantern: 1.5,
   tree: 1.1,
   apple: 1.1,
+  stick: 1.1,
+  dog: 1.4,
+  cat: 1.3,
 };
 
 export interface Interactable {
@@ -107,20 +133,33 @@ export const distanceTo = (p: Vec2, thing: Interactable) =>
 export const inReach = (p: Vec2, thing: Interactable, slack = 0) =>
   distanceTo(p, thing) <= REACH[thing.kind] + slack;
 
-/** The closest usable thing within reach of `p`, apples included. */
-export function nearestInteractable(p: Vec2, apples: Iterable<AppleView> = []) {
+/**
+ * The closest usable thing within reach of `p`. `extra` are the things that come and go
+ * (apples, sticks, animals).
+ */
+export function nearestInteractable(p: Vec2, extra: Iterable<Interactable> = []) {
   let best: { thing: Interactable; d: number } | null = null;
   const consider = (thing: Interactable) => {
     const d = distanceTo(p, thing);
     if (d > REACH[thing.kind]) return;
-    // Small things win ties: an apple at the foot of a tree is what you meant.
-    const score = d - (thing.kind === 'apple' ? 0.6 : 0);
+    // Small things win ties: an apple at the foot of a tree, or the cat on a seat, is what
+    // you meant.
+    const score =
+      d - (thing.kind === 'seat' || thing.kind === 'lantern' || thing.kind === 'tree' ? 0 : 0.6);
     if (!best || score < best.d) best = { thing, d: score };
   };
   for (const thing of STATIC) consider(thing);
-  for (const a of apples) consider({ id: a.id, kind: 'apple', x: a.x, z: a.z, r: 0 });
+  for (const thing of extra) consider(thing);
   return (best as { thing: Interactable } | null)?.thing ?? null;
 }
+
+export const appleThing = (a: AppleView): Interactable => ({
+  id: a.id,
+  kind: 'apple',
+  x: a.x,
+  z: a.z,
+  r: 0,
+});
 
 /**
  * Where you end up when sitting on `seat` coming from `from`: backs to the middle of the
@@ -145,10 +184,10 @@ export function standPoint(seat: SeatSpot, facing: number): Vec2 {
 /** A walkable spot next to `thing`, on the side facing `from`: where to walk to use it. */
 export function approachPoint(thing: Interactable, from: Vec2): Vec2 {
   if (thing.kind === 'seat') return seatPose(thing as SeatSpot, from).stand;
-  if (thing.kind === 'apple') return { x: thing.x, z: thing.z };
+  if (thing.kind === 'apple' || thing.kind === 'stick') return { x: thing.x, z: thing.z };
   const dx = from.x - thing.x;
   const dz = from.z - thing.z;
   const d = Math.hypot(dx, dz) || 1;
-  const gap = thing.r + (thing.kind === 'tree' ? 0.5 : 0.9);
+  const gap = thing.r + (thing.kind === 'tree' ? 0.5 : thing.kind === 'lantern' ? 0.9 : 0.7);
   return { x: thing.x + (dx / d) * gap, z: thing.z + (dz / d) * gap };
 }

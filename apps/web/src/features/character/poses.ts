@@ -4,7 +4,18 @@
  * arm z turns the arm inwards (left +, right −), lean > 0 tips the body forward.
  */
 
-export type EmoteKind = 'hug' | 'pickLeaf' | 'kick' | 'pickApple';
+import type { ActionId } from '@playground/shared';
+
+export type EmoteKind =
+  | 'hug'
+  | 'pickLeaf'
+  | 'kick'
+  | 'pickApple'
+  /** A quick bend to pick something up or put it down. */
+  | 'bend'
+  | 'throw'
+  | 'pet'
+  | 'shoo';
 
 /** How long each plays (s). */
 export const EMOTE_SECONDS: Record<EmoteKind, number> = {
@@ -12,6 +23,24 @@ export const EMOTE_SECONDS: Record<EmoteKind, number> = {
   pickLeaf: 4.5,
   kick: 0.9,
   pickApple: 3.2,
+  bend: 0.8,
+  throw: 0.7,
+  pet: 1.8,
+  shoo: 1.1,
+};
+
+/** Which animation an action plays. */
+export const ACTION_POSE: Partial<Record<ActionId, EmoteKind>> = {
+  hug: 'hug',
+  pickLeaf: 'pickLeaf',
+  kick: 'kick',
+  pickApple: 'pickApple',
+  pickStick: 'bend',
+  throwStick: 'throw',
+  petDog: 'pet',
+  pickCat: 'bend',
+  putCat: 'bend',
+  shooCat: 'shoo',
 };
 
 export interface Pose {
@@ -23,7 +52,7 @@ export interface Pose {
   rootY: number;
   rootZ: number;
   lean: number;
-  holding: 'leaf' | 'apple' | null;
+  holding: 'leaf' | 'apple' | 'stick' | null;
   appleScale: number;
 }
 
@@ -95,6 +124,45 @@ export function poseAt(kind: EmoteKind, e: number): Pose {
         armL: [-0.5 * k, -0.6 * k],
         armR: [-0.5 * k, 0.6 * k],
         lean: -0.12 * k,
+      };
+    }
+    case 'bend': {
+      const k = bell(0, 0.3, 0.45, total, e);
+      return {
+        ...REST_POSE,
+        armR: [-0.9 * k, 0],
+        armL: [-0.5 * k, 0],
+        rootY: -0.1 * k,
+        lean: 0.3 * k,
+      };
+    }
+    case 'throw': {
+      // Arm back over the shoulder, then whip forward (the stick leaves the hand).
+      const back = smooth(0, 0.2, e) * (1 - smooth(0.2, 0.35, e));
+      const forward = smooth(0.2, 0.35, e) * (1 - smooth(0.45, total, e));
+      return {
+        ...REST_POSE,
+        armR: [-2.8 * back - 1.2 * forward, 0],
+        armL: [-0.4 * forward, 0],
+        lean: -0.1 * back + 0.15 * forward,
+        holding: e < 0.3 ? 'stick' : null,
+      };
+    }
+    case 'pet': {
+      // Bend down and pat: the hand goes up and down on the dog's head.
+      const k = bell(0, 0.3, total - 0.3, total, e);
+      const pat = Math.sin(e * 12) * 0.18 * k;
+      return { ...REST_POSE, armR: [(-1.0 + pat) * k, -0.1 * k], rootY: -0.08 * k, lean: 0.32 * k };
+    }
+    case 'shoo': {
+      // Both hands flap forwards: "go on, off you go".
+      const k = bell(0, 0.15, total - 0.2, total, e);
+      const flap = Math.sin(e * 16) * 0.35 * k;
+      return {
+        ...REST_POSE,
+        armL: [(-1.2 + flap) * k, 0],
+        armR: [(-1.2 - flap) * k, 0],
+        lean: 0.05 * k,
       };
     }
     case 'pickApple': {

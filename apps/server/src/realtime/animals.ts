@@ -1,0 +1,699 @@
+import {
+  type ActionError,
+  ANIMALS,
+  type AnimalSpec,
+  type AnimalState,
+  type AnimalTuple,
+  buildNavGrid,
+  COURTYARD,
+  findPath,
+  type Interactable,
+  inReach,
+  interactableById,
+  isFree,
+  type NavGrid,
+  nearestWalkable,
+  PERCHES,
+  type Perch,
+  PLAYER_RADIUS,
+  type PlayerView,
+  SEATS,
+  type SeatSpot,
+  STICK_SPOTS,
+  type StickView,
+  seatPose,
+  standPoint,
+  type Vec2,
+} from '@playground/shared';
+
+/** Positions lag a little behind the client; allow this much extra reach (m). */
+const REACH_SLACK = 0.8;
+
+const DOG = { walk: 2.2, run: 5.2, followRange: 10, keepAway: 1.5 };
+const CAT = { walk: 0.9, run: 3.6 };
+const BIRD = { speed: 6, scareRadius: 2.2 };
+/** A carried cat wriggles free after this long. */
+const CARRY_MS = 30_000;
+/** How far a stick flies. */
+const THROW_DISTANCE = 6.5;
+/** A thrown stick is in the air this long. */
+const STICK_FLIGHT_MS = 700;
+
+let navGrid: NavGrid | null = null;
+const grid = () => {
+  navGrid ??= buildNavGrid(COURTYARD, PLAYER_RADIUS);
+  return navGrid;
+};
+
+const round = (n: number) => Math.round(n * 100) / 100;
+const dist = (a: Vec2, b: Vec2) => Math.hypot(a.x - b.x, a.z - b.z);
+
+interface Stick extends StickView {
+  /** In the air until then (dogs wait for it to land). */
+  landsAt: number;
+}
+
+interface Animal {
+  spec: AnimalSpec;
+  x: number;
+  y: number;
+  z: number;
+  facing: number;
+  state: AnimalState;
+  link: string;
+  /** Walking route and speed. */
+  path: Vec2[];
+  speed: number;
+  /** What it is up to, and until when. */
+  task: string;
+  until: number;
+  /** Dog: the stick it is after or carrying, and who threw it. */
+  stick: string | null;
+  fetchFor: string | null;
+  repathAt: number;
+  /** Cat: no seats before this time (after being shooed or put down). */
+  seatsAfter: number;
+  /** Bird: where it sits or is flying to, and the flight. */
+  perch: Perch | null;
+  flight: { from: { x: number; y: number; z: number }; start: number; duration: number } | null;
+  /** The last tuple sent, to send only changes. */
+  sent: string;
+}
+
+export interface SimContext {
+  players: PlayerView[];
+}
+
+/**
+ * The courtyard's animals and sticks, simulated on the server ten times a second while
+ * someone is in the room. Seats are shared with people: a cat lying on one holds it in
+ * the same map (`seat id → occupant id`).
+ */
+export class AnimalSim {
+  readonly animals: Animal[];
+  readonly sticks = new Map<string, Stick>();
+  private last: number;
+
+  constructor(
+    private readonly now: () => number,
+    private readonly random: () => number,
+    private readonly seats: Map<string, string>,
+  ) {
+    this.last = now();
+    STICK_SPOTS.forEach((s, i) => {
+      this.sticks.set(`stick:${i}`, { id: `stick:${i}`, x: s.x, z: s.z, heldBy: null, landsAt: 0 });
+    });
+    const perches = [...PERCHES].filter((p) => !p.seat).sort(() => random() - 0.5);
+    this.animals = ANIMALS.map((spec) => {
+      const a: Animal = {
+        spec,
+        x: spec.x,
+        y: 0,
+        z: spec.z,
+        facing: random() * Math.PI * 2,
+        state: 'idle',
+        link: '',
+        path: [],
+        speed: 0,
+        task: 'wander',
+        until: this.now() + random() * 3000,
+        stick: null,
+        fetchFor: null,
+        repathAt: 0,
+        seatsAfter: 0,
+        perch: null,
+        flight: null,
+        sent: '',
+      };
+      if (spec.kind === 'bird') this.land(a, perches.pop() ?? (PERCHES[0] as Perch));
+      return a;
+    });
+  }
+
+  // ── State out ────────────────────────────────────────────────────────────────
+
+  private tuple(a: Animal): AnimalTuple {
+    return [a.spec.id, round(a.x), round(a.y), round(a.z), round(a.facing), a.state, a.link];
+  }
+
+  /** Every animal (for a welcome). */
+  all(): AnimalTuple[] {
+    return this.animals.map((a) => this.tuple(a));
+  }
+
+  stickViews(): StickView[] {
+    return [...this.sticks.values()].map(({ landsAt: _, ...s }) => s);
+  }
+
+  /** Something usable by id (a stick on the ground, the dog, a cat not in anyone's arms). */
+  thing(id: string): Interactable | null {
+    const stick = this.sticks.get(id);
+    if (stick) return { id, kind: 'stick', x: stick.x, z: stick.z, r: 0 };
+    const a = this.animals.find((x) => x.spec.id === id);
+    if (!a || a.spec.kind === 'bird') return null;
+    return { id, kind: a.spec.kind, x: a.x, z: a.z, r: 0 };
+  }
+
+  // ── Simulation ───────────────────────────────────────────────────────────────
+
+  /** Advances everything; returns the animals that changed and whether sticks moved. */
+  tick(ctx: SimContext): { animals: AnimalTuple[]; sticks: boolean } {
+    const now = this.now();
+    const dt = Math.min(0.25, (now - this.last) / 1000);
+    this.last = now;
+    let sticksChanged = false;
+    for (const a of this.animals) {
+      if (a.spec.kind === 'dog') sticksChanged = this.dog(a, ctx, now, dt) || sticksChanged;
+      else if (a.spec.kind === 'cat') this.cat(a, ctx, now, dt);
+      else this.bird(a, ctx, now);
+    }
+    const changed: AnimalTuple[] = [];
+    for (const a of this.animals) {
+      const t = this.tuple(a);
+      const key = t.join('|');
+      if (key !== a.sent) {
+        a.sent = key;
+        changed.push(t);
+      }
+    }
+    return { animals: changed, sticks: sticksChanged };
+  }
+
+  /** Walks the current route; true once it has arrived (or has no route). */
+  private step(a: Animal, dt: number): boolean {
+    let budget = a.speed * dt;
+    while (budget > 0 && a.path.length > 0) {
+      const next = a.path[0] as Vec2;
+      const d = dist(a, next);
+      if (d > 0.01) a.facing = Math.atan2(next.x - a.x, next.z - a.z);
+      if (d <= budget) {
+        a.x = next.x;
+        a.z = next.z;
+        budget -= d;
+        a.path.shift();
+      } else {
+        a.x += ((next.x - a.x) / d) * budget;
+        a.z += ((next.z - a.z) / d) * budget;
+        budget = 0;
+      }
+    }
+    return a.path.length === 0;
+  }
+
+  private walkTo(a: Animal, to: Vec2, speed: number): boolean {
+    const path = findPath(grid(), a, to);
+    if (!path || path.length === 0) {
+      a.path = [];
+      return false;
+    }
+    a.path = path;
+    a.speed = speed;
+    return true;
+  }
+
+  private randomSpot(around: Vec2, radius: number): Vec2 | null {
+    for (let i = 0; i < 10; i++) {
+      const angle = this.random() * Math.PI * 2;
+      const r = radius * (0.3 + this.random() * 0.7);
+      const p = { x: around.x + Math.cos(angle) * r, z: around.z + Math.sin(angle) * r };
+      if (isFree(p, PLAYER_RADIUS, COURTYARD)) return p;
+    }
+    return null;
+  }
+
+  private nearestPlayer(a: Animal, players: PlayerView[], range: number) {
+    let best: PlayerView | null = null;
+    let bestD = range;
+    for (const p of players) {
+      const d = dist(a, p);
+      if (d < bestD) {
+        best = p;
+        bestD = d;
+      }
+    }
+    return best ? { player: best, d: bestD } : null;
+  }
+
+  /** The stick lands where it fell (in front of the dog's nose). */
+  private dropStick(a: Animal) {
+    const stick = a.stick ? this.sticks.get(a.stick) : undefined;
+    a.stick = null;
+    if (!stick) return;
+    const front = { x: a.x + Math.sin(a.facing) * 0.45, z: a.z + Math.cos(a.facing) * 0.45 };
+    const spot = isFree(front, 0.2, COURTYARD) ? front : { x: a.x, z: a.z };
+    Object.assign(stick, { x: round(spot.x), z: round(spot.z), heldBy: null });
+  }
+
+  /**
+   * Dog: fetches thrown sticks back to the thrower, follows the nearest person, otherwise
+   * wanders, sits, and now and then carries a stick around on its own.
+   */
+  private dog(a: Animal, ctx: SimContext, now: number, dt: number): boolean {
+    const moving = (speed: number) => (speed >= DOG.run ? 'run' : 'walk');
+    switch (a.task) {
+      case 'fetch': {
+        const stick = a.stick ? this.sticks.get(a.stick) : undefined;
+        if (!stick || (stick.heldBy && stick.heldBy !== a.spec.id)) {
+          a.task = 'wander';
+          a.stick = null;
+          return false;
+        }
+        if (now < stick.landsAt) {
+          a.state = 'idle';
+          a.facing = Math.atan2(stick.x - a.x, stick.z - a.z);
+          return false;
+        }
+        if (a.path.length === 0 && dist(a, stick) > 0.5 && !this.walkTo(a, stick, DOG.run)) {
+          a.task = 'wander';
+          return false;
+        }
+        a.state = 'run';
+        if (this.step(a, dt) || dist(a, stick) < 0.5) {
+          stick.heldBy = a.spec.id;
+          a.task = a.fetchFor ? 'return' : 'carry';
+          a.until = now + 8000;
+          a.path = [];
+          return true;
+        }
+        return false;
+      }
+      case 'return': {
+        const player = ctx.players.find((p) => p.id === a.fetchFor);
+        if (!player) {
+          a.task = 'carry';
+          a.until = now + 5000;
+          return false;
+        }
+        if (dist(a, player) < 1.3) {
+          a.facing = Math.atan2(player.x - a.x, player.z - a.z);
+          this.dropStick(a);
+          a.path = [];
+          a.fetchFor = null;
+          a.task = 'happy';
+          a.until = now + 2500;
+          a.state = 'happy';
+          return true;
+        }
+        if (now > a.repathAt || a.path.length === 0) {
+          a.repathAt = now + 600;
+          this.walkTo(a, player, DOG.run);
+        }
+        a.state = 'run';
+        this.step(a, dt);
+        return false;
+      }
+      case 'carry': {
+        // Playing with a stick on its own: trot about, then drop it.
+        if (now > a.until) {
+          this.dropStick(a);
+          a.task = 'wander';
+          a.until = now + 2000;
+          a.state = 'sit';
+          return true;
+        }
+        if (a.path.length === 0) {
+          const spot = this.randomSpot(a, 5);
+          if (spot) this.walkTo(a, spot, DOG.walk);
+        }
+        a.state = a.path.length > 0 ? 'walk' : 'idle';
+        this.step(a, dt);
+        return false;
+      }
+      case 'happy': {
+        a.state = 'happy';
+        if (now > a.until) {
+          a.task = 'wander';
+          a.until = now + 1000;
+        }
+        return false;
+      }
+      default: {
+        const near = this.nearestPlayer(a, ctx.players, DOG.followRange);
+        if (near) {
+          const { player, d } = near;
+          if (d > DOG.keepAway + 0.8) {
+            if (now > a.repathAt || a.path.length === 0) {
+              a.repathAt = now + 500;
+              const back = {
+                x: player.x + ((a.x - player.x) / d) * DOG.keepAway,
+                z: player.z + ((a.z - player.z) / d) * DOG.keepAway,
+              };
+              const target = nearestWalkable(grid(), back) ?? back;
+              this.walkTo(a, target, d > 5 ? DOG.run : DOG.walk);
+            }
+            a.state = moving(a.speed);
+            this.step(a, dt);
+          } else {
+            a.path = [];
+            a.facing = Math.atan2(player.x - a.x, player.z - a.z);
+            a.state = a.state === 'walk' || a.state === 'run' ? 'idle' : a.state;
+            if (a.state === 'idle' && this.random() < dt / 1.5) a.state = 'sit';
+          }
+          return false;
+        }
+        // Alone: wander; sometimes pick up a stick lying nearby.
+        if (a.path.length > 0) {
+          a.state = 'walk';
+          if (this.step(a, dt)) {
+            a.until = now + 2000 + this.random() * 4000;
+            a.state = this.random() < 0.5 ? 'sit' : 'idle';
+          }
+          return false;
+        }
+        if (now < a.until) return false;
+        const stick = [...this.sticks.values()].find((s) => !s.heldBy && dist(a, s) < 5);
+        if (stick && this.random() < 0.3) {
+          a.task = 'fetch';
+          a.stick = stick.id;
+          a.fetchFor = null;
+          this.walkTo(a, stick, DOG.walk);
+          return false;
+        }
+        const spot = this.randomSpot(a, 7);
+        if (spot) this.walkTo(a, spot, DOG.walk);
+        a.until = now + 1000;
+        return false;
+      }
+    }
+  }
+
+  /** Cat: ambles about and naps on free seats; can be carried, put down or shooed. */
+  private cat(a: Animal, ctx: SimContext, now: number, dt: number) {
+    switch (a.task) {
+      case 'carried': {
+        const carrier = ctx.players.find((p) => p.id === a.link);
+        if (!carrier) {
+          a.task = 'wander';
+          a.link = '';
+          a.state = 'idle';
+          a.y = 0;
+          return;
+        }
+        a.x = carrier.x;
+        a.z = carrier.z;
+        a.facing = carrier.facing;
+        a.y = 0;
+        a.state = 'carried';
+        if (now > a.until) this.release(a, carrier, 'escape');
+        return;
+      }
+      case 'onSeat': {
+        a.state = 'lie';
+        if (now > a.until) {
+          const seat = interactableById(a.link) as SeatSpot | undefined;
+          this.seats.delete(a.link);
+          // Lying across the seat: the side it faces is a quarter turn back.
+          if (seat) Object.assign(a, standPoint(seat, a.facing - Math.PI / 2));
+          a.link = '';
+          a.y = 0;
+          a.task = 'wander';
+          a.until = now + 3000;
+          a.seatsAfter = now + 20_000;
+          a.state = 'idle';
+        }
+        return;
+      }
+      case 'toSeat': {
+        const seatId = a.link;
+        if (this.seats.has(seatId)) {
+          a.task = 'wander';
+          a.link = '';
+          a.path = [];
+          return;
+        }
+        a.state = 'walk';
+        if (this.step(a, dt)) {
+          const seat = interactableById(seatId) as SeatSpot | undefined;
+          if (!seat || this.seats.has(seatId) || dist(a, seatPose(seat, a).stand) > 0.6) {
+            a.task = 'wander';
+            a.link = '';
+            return;
+          }
+          // Hop up and curl up.
+          this.seats.set(seatId, a.spec.id);
+          const pose = seatPose(seat, a);
+          Object.assign(a, { x: pose.x, z: pose.z, facing: pose.facing + Math.PI / 2, y: 0.49 });
+          a.task = 'onSeat';
+          a.until = now + 40_000 + this.random() * 80_000;
+          a.state = 'lie';
+        } else a.link = seatId;
+        return;
+      }
+      case 'flee': {
+        a.state = 'run';
+        if (this.step(a, dt)) {
+          a.task = 'wander';
+          a.until = now + 3000;
+          a.state = 'sit';
+        }
+        return;
+      }
+      default: {
+        if (a.path.length > 0) {
+          a.state = 'walk';
+          if (this.step(a, dt)) {
+            a.until = now + 3000 + this.random() * 6000;
+            a.state = this.random() < 0.4 ? 'lie' : 'sit';
+          }
+          return;
+        }
+        if (now < a.until) return;
+        if (now > a.seatsAfter && this.random() < 0.6) {
+          const free = SEATS.filter((s) => !this.seats.has(s.id)).sort(
+            (s, t) => dist(a, s) - dist(a, t),
+          );
+          const seat = free[Math.floor(this.random() * Math.min(3, free.length))];
+          if (seat && this.walkTo(a, seatPose(seat, a).stand, CAT.walk)) {
+            a.task = 'toSeat';
+            a.link = seat.id;
+            return;
+          }
+        }
+        const spot = this.randomSpot(a, 5);
+        if (spot) this.walkTo(a, spot, CAT.walk);
+        a.until = now + 1000;
+      }
+    }
+  }
+
+  /** Puts a cat down beside its carrier: gently (put down) or with a leap (escape). */
+  private release(a: Animal, carrier: PlayerView, how: 'put' | 'escape') {
+    const now = this.now();
+    const front = {
+      x: carrier.x + Math.sin(carrier.facing) * 0.7,
+      z: carrier.z + Math.cos(carrier.facing) * 0.7,
+    };
+    const spot = isFree(front, 0.25, COURTYARD)
+      ? front
+      : (nearestWalkable(grid(), carrier) ?? carrier);
+    Object.assign(a, { x: spot.x, z: spot.z, y: 0, link: '', path: [] });
+    a.seatsAfter = now + 15_000;
+    if (how === 'escape') {
+      a.task = 'flee';
+      const away = this.randomSpot(spot, 6);
+      if (!away || !this.walkTo(a, away, CAT.run)) a.task = 'wander';
+    } else {
+      a.task = 'wander';
+      a.until = now + 3000;
+      a.state = 'sit';
+    }
+  }
+
+  /** Birds: sit on a perch, take off when someone comes close or when bored, fly to another. */
+  private bird(a: Animal, ctx: SimContext, now: number) {
+    if (a.flight && a.perch) {
+      const p = Math.min(1, (now - a.flight.start) / a.flight.duration);
+      const from = a.flight.from;
+      const to = a.perch;
+      const peak = 1.5 + dist(from, to) * 0.15;
+      a.x = from.x + (to.x - from.x) * p;
+      a.z = from.z + (to.z - from.z) * p;
+      a.y = from.y + (to.y - from.y) * p + Math.sin(p * Math.PI) * peak;
+      a.facing = Math.atan2(to.x - from.x, to.z - from.z);
+      a.state = 'fly';
+      if (p >= 1) this.land(a, to);
+      return;
+    }
+    const perch = a.perch;
+    if (!perch) return;
+    // Startled by people walking up, or by the dog running past.
+    const threat =
+      ctx.players.find(
+        (pl) => dist(pl, perch) < BIRD.scareRadius && (pl.speed > 0.3 || dist(pl, perch) < 1.4),
+      ) ??
+      this.animals.find(
+        (o) =>
+          o.spec.kind === 'dog' &&
+          (o.state === 'run' || o.state === 'walk') &&
+          dist(o, perch) < 2.5,
+      );
+    const seatTaken = perch.seat ? this.seats.has(perch.seat) : false;
+    if (threat || seatTaken || now > a.until) {
+      this.takeOff(a, now, threat ?? null);
+      return;
+    }
+    a.state = perch.y === 0 ? 'peck' : 'perch';
+  }
+
+  private land(a: Animal, perch: Perch) {
+    a.perch = perch;
+    a.flight = null;
+    Object.assign(a, { x: perch.x, y: perch.y, z: perch.z });
+    a.state = perch.y === 0 ? 'peck' : 'perch';
+    a.until = this.now() + 6000 + this.random() * 14_000;
+  }
+
+  private takeOff(a: Animal, now: number, threat: Vec2 | null) {
+    const taken = new Set(this.animals.filter((o) => o !== a && o.perch).map((o) => o.perch?.id));
+    const options = PERCHES.filter(
+      (p) =>
+        p.id !== a.perch?.id &&
+        !taken.has(p.id) &&
+        !(p.seat && this.seats.has(p.seat)) &&
+        (!threat || dist(p, threat) > 7),
+    );
+    const next = options[Math.floor(this.random() * options.length)];
+    if (!next) {
+      a.until = now + 3000;
+      return;
+    }
+    a.flight = {
+      from: { x: a.x, y: a.y, z: a.z },
+      start: now,
+      duration: 600 + (dist(a, next) / BIRD.speed) * 1000,
+    };
+    a.perch = next;
+    a.state = 'fly';
+  }
+
+  // ── What people do ───────────────────────────────────────────────────────────
+
+  private reach(player: PlayerView, id: string): Interactable | ActionError {
+    const thing = this.thing(id);
+    if (!thing) return 'GONE';
+    return inReach(player, thing, REACH_SLACK) ? thing : 'TOO_FAR';
+  }
+
+  pickStick(player: PlayerView, id: string): ActionError | null {
+    if (player.holding) return 'HANDS_FULL';
+    const stick = this.sticks.get(id);
+    if (!stick || stick.heldBy || this.now() < stick.landsAt) return 'GONE';
+    const r = this.reach(player, id);
+    if (typeof r === 'string') return r;
+    stick.heldBy = player.id;
+    player.holding = id;
+    return null;
+  }
+
+  /** Throws the held stick ahead; the nearest free dog runs after it. */
+  throwStick(player: PlayerView): { id: string; from: Vec2 } | ActionError {
+    const stick = player.holding ? this.sticks.get(player.holding) : undefined;
+    if (!stick) return 'GONE';
+    const dir = { x: Math.sin(player.facing), z: Math.cos(player.facing) };
+    let landing = { x: player.x, z: player.z };
+    for (let d = THROW_DISTANCE; d >= 1; d -= 0.5) {
+      const p = { x: player.x + dir.x * d, z: player.z + dir.z * d };
+      if (isFree(p, 0.3, COURTYARD)) {
+        landing = p;
+        break;
+      }
+    }
+    Object.assign(stick, {
+      x: round(landing.x),
+      z: round(landing.z),
+      heldBy: null,
+      landsAt: this.now() + STICK_FLIGHT_MS,
+    });
+    player.holding = null;
+    const dog = this.animals
+      .filter((a) => a.spec.kind === 'dog' && !a.stick)
+      .sort((a, b) => dist(a, landing) - dist(b, landing))[0];
+    if (dog && dist(dog, landing) < 20) {
+      dog.task = 'fetch';
+      dog.stick = stick.id;
+      dog.fetchFor = player.id;
+      dog.path = [];
+    }
+    return { id: stick.id, from: { x: player.x, z: player.z } };
+  }
+
+  petDog(player: PlayerView, id: string): ActionError | null {
+    const r = this.reach(player, id);
+    if (typeof r === 'string') return r;
+    const dog = this.animals.find((a) => a.spec.id === id && a.spec.kind === 'dog');
+    if (!dog) return 'GONE';
+    if (dog.task === 'fetch' || dog.task === 'return') return null;
+    dog.path = [];
+    dog.task = 'happy';
+    dog.until = this.now() + 2500;
+    dog.state = 'happy';
+    dog.facing = Math.atan2(player.x - dog.x, player.z - dog.z);
+    return null;
+  }
+
+  private catFor(player: PlayerView, id: string): Animal | ActionError {
+    const cat = this.animals.find((a) => a.spec.id === id && a.spec.kind === 'cat');
+    if (!cat || cat.task === 'carried') return 'GONE';
+    const r = this.reach(player, id);
+    return typeof r === 'string' ? r : cat;
+  }
+
+  /** Off the seat (if on one), back on the ground. */
+  private unseat(cat: Animal) {
+    if (cat.task !== 'onSeat') return;
+    const seat = interactableById(cat.link) as SeatSpot | undefined;
+    this.seats.delete(cat.link);
+    if (seat) Object.assign(cat, standPoint(seat, cat.facing - Math.PI / 2));
+    cat.link = '';
+    cat.y = 0;
+  }
+
+  pickCat(player: PlayerView, id: string): ActionError | null {
+    if (player.holding) return 'HANDS_FULL';
+    const cat = this.catFor(player, id);
+    if (typeof cat === 'string') return cat;
+    this.unseat(cat);
+    if (cat.task === 'toSeat') cat.link = '';
+    Object.assign(cat, { task: 'carried', link: player.id, path: [], state: 'carried' });
+    cat.until = this.now() + CARRY_MS;
+    player.holding = id;
+    return null;
+  }
+
+  shooCat(player: PlayerView, id: string): ActionError | null {
+    const cat = this.catFor(player, id);
+    if (typeof cat === 'string') return cat;
+    // Away from the person, measured before it jumps off the seat (it lands at their feet).
+    const d = dist(cat, player);
+    const dir =
+      d > 0.2
+        ? { x: (cat.x - player.x) / d, z: (cat.z - player.z) / d }
+        : { x: Math.sin(player.facing), z: Math.cos(player.facing) };
+    const from = { x: cat.x, z: cat.z };
+    this.unseat(cat);
+    const away = { x: from.x + dir.x * 7, z: from.z + dir.z * 7 };
+    const target = nearestWalkable(grid(), away) ?? this.randomSpot(cat, 6);
+    cat.seatsAfter = this.now() + 25_000;
+    cat.link = '';
+    if (target && this.walkTo(cat, target, CAT.run)) cat.task = 'flee';
+    else cat.task = 'wander';
+    return null;
+  }
+
+  putCat(player: PlayerView): ActionError | null {
+    const cat = this.animals.find((a) => a.spec.id === player.holding && a.spec.kind === 'cat');
+    if (!cat) return 'GONE';
+    player.holding = null;
+    this.release(cat, player, 'put');
+    return null;
+  }
+
+  /** Someone left: whatever they held falls to the ground. */
+  dropAll(player: PlayerView) {
+    const stick = player.holding ? this.sticks.get(player.holding) : undefined;
+    if (stick) Object.assign(stick, { x: round(player.x), z: round(player.z), heldBy: null });
+    const cat = this.animals.find((a) => a.link === player.id && a.task === 'carried');
+    if (cat) this.release(cat, player, 'escape');
+    player.holding = null;
+  }
+}

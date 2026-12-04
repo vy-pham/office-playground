@@ -4,7 +4,7 @@ import { Glass } from '../../components/ui';
 import { useT } from '../../i18n';
 import type { MessageKey } from '../../i18n/messages';
 import { input, useWorldUi } from './input';
-import { interactWith } from './interact';
+import { actOnHeld, heldAction, interactWith } from './interact';
 import { standUp, usePresence } from './presence';
 
 /**
@@ -15,6 +15,8 @@ export function ActionPrompt() {
   const t = useT();
   const focus = useWorldUi((s) => s.focus);
   const seated = useWorldUi((s) => s.seated);
+  const holding = useWorldUi((s) => s.holding);
+  const catOnSeat = usePresence((s) => focus?.kind === 'seat' && !!s.catSeats[focus.id]);
   const lit = usePresence((s) => (focus?.kind === 'lantern' ? s.lit[focus.id] !== false : true));
   const seatTaken = usePresence(
     (s) => focus?.kind === 'seat' && Object.values(s.players).some((p) => p.seat === focus.id),
@@ -34,6 +36,10 @@ export function ActionPrompt() {
         standUp();
         return;
       }
+      if (holding && e.code === 'KeyF') {
+        actOnHeld();
+        return;
+      }
       if (!focus) return;
       const index = e.code === 'KeyF' ? 0 : ['Digit1', 'Digit2', 'Digit3'].indexOf(e.code);
       const action = actions[index];
@@ -41,12 +47,23 @@ export function ActionPrompt() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [focus, seated, actions]);
+  }, [focus, seated, holding, actions]);
 
   if (seated) {
     return (
       <Glass className="pointer-events-auto flex animate-rise items-center gap-1 rounded-full p-1.5">
         <ActionButton keyLabel="F" label={t('act.stand')} onClick={standUp} />
+      </Glass>
+    );
+  }
+  const held = holding ? heldAction() : null;
+  if (held) {
+    return (
+      <Glass className="pointer-events-auto flex animate-rise items-center gap-1 rounded-full p-1.5">
+        <span className="px-3 font-semibold text-sm">
+          {t(held === 'throwStick' ? 'thing.stickHeld' : 'thing.catHeld')}
+        </span>
+        <ActionButton keyLabel="F" label={t(`act.${held}` as MessageKey)} onClick={actOnHeld} />
       </Glass>
     );
   }
@@ -58,7 +75,9 @@ export function ActionPrompt() {
   return (
     <Glass className="pointer-events-auto flex animate-rise items-center gap-1 rounded-full p-1.5">
       <span className="px-3 font-semibold text-sm">{t(`thing.${focus.kind}` as MessageKey)}</span>
-      {seatTaken ? (
+      {catOnSeat ? (
+        <span className="px-3 text-muted-dark text-sm">{t('act.catOnSeat')}</span>
+      ) : seatTaken ? (
         <span className="px-3 text-muted-dark text-sm">{t('act.seatTaken')}</span>
       ) : (
         actions.map((a, i) => (

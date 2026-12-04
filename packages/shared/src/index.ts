@@ -3,6 +3,7 @@ export * from './character';
 export * from './errors';
 export * from './realtime';
 export * from './rooms';
+export * from './world/animals';
 export * from './world/astro';
 export * from './world/collision';
 export * from './world/courtyard';

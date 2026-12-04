@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import type { Character } from './character';
-import type { ActionId, AppleView } from './world/interactions';
+import type { AnimalTuple, StickView } from './world/animals';
+import { ACTION_IDS, type ActionId, type AppleView } from './world/interactions';
 
 /**
  * Realtime protocol: JSON messages over one WebSocket (`/ws` on the API server).
@@ -56,7 +57,7 @@ export const ClientMessageSchema = z.discriminatedUnion('t', [
   z.object({
     t: z.literal('act'),
     id: z.string().min(1).max(40),
-    action: z.enum(['sit', 'toggle', 'hug', 'pickLeaf', 'kick', 'pickApple']),
+    action: z.enum(ACTION_IDS),
   }),
   /** Get up from a seat. */
   z.object({ t: z.literal('stand') }),
@@ -74,6 +75,8 @@ export interface PlayerView {
   speed: number;
   /** The seat this player sits on, if any. */
   seat: string | null;
+  /** A stick or cat in their hands. */
+  holding: string | null;
 }
 
 export interface ChatMessage {
@@ -94,6 +97,8 @@ export interface WorldState {
   lanterns: Record<string, boolean>;
   /** Apples lying on the ground. */
   apples: AppleView[];
+  animals: AnimalTuple[];
+  sticks: StickView[];
 }
 
 /** A one-off animation someone plays (everyone sees it), and its effect on the world. */
@@ -102,7 +107,7 @@ export interface Emote {
   /** Who. */
   id: string;
   action: Exclude<ActionId, 'sit' | 'toggle'>;
-  /** The tree or apple. */
+  /** The tree, apple, stick or animal. */
   target: string;
   /** They turn to face the target. */
   facing: number;
@@ -110,7 +115,13 @@ export interface Emote {
   apple?: AppleView;
 }
 
-export type ActionError = 'RATE_LIMITED' | 'SEAT_TAKEN' | 'TOO_FAR' | 'GONE';
+export type ActionError =
+  | 'RATE_LIMITED'
+  | 'SEAT_TAKEN'
+  | 'CAT_ON_SEAT'
+  | 'HANDS_FULL'
+  | 'TOO_FAR'
+  | 'GONE';
 
 export type ServerMessage =
   | {
@@ -128,4 +139,8 @@ export type ServerMessage =
   | { t: 'chat'; message: ChatMessage }
   | Emote
   | { t: 'lantern'; id: string; lit: boolean }
+  /** Animals that moved or changed state since the last tick. */
+  | { t: 'animals'; animals: AnimalTuple[] }
+  /** All sticks (a handful); `thrown` animates one flying from where it was thrown. */
+  | { t: 'sticks'; sticks: StickView[]; thrown?: { id: string; from: { x: number; z: number } } }
   | { t: 'error'; code: ActionError };

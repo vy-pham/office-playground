@@ -6,7 +6,9 @@ import { CharacterModel, type CharacterMotion } from '../character/CharacterMode
 import { EMOTE_SECONDS } from '../character/poses';
 import { nowSeconds } from './fx';
 import { setAnchor } from './labels';
+import { carryOf } from './Player';
 import { remotes, usePresence } from './presence';
+import { setRendered } from './rendered';
 
 /** Everyone else in the courtyard. */
 export function RemotePlayers() {
@@ -68,6 +70,8 @@ function RemotePlayer({ id, character }: { id: string; character: Character }) {
       target.emote = null;
     }
     motion.current.action = target.emote;
+    motion.current.carry = carryOf(target.holding);
+    setRendered(id, s.x, s.z, s.facing);
 
     group.current.position.set(s.x, 0, s.z);
     group.current.rotation.y = s.facing;

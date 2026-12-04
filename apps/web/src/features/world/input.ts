@@ -54,6 +54,8 @@ export const player = {
   emote: null as { kind: EmoteKind; start: number } | null,
   /** Turn to this facing (the target of an action). */
   faceTo: null as number | null,
+  /** A stick or cat in our hands (as the server says). */
+  holding: null as string | null,
 };
 
 /** Click-to-move: the waypoints still ahead, and where the click landed. */
@@ -189,7 +191,9 @@ export const useWorldUi = create<{
   /** The thing within reach that the action prompt is about. */
   focus: { id: string; kind: InteractableKind } | null;
   seated: boolean;
-}>(() => ({ nearGate: null, focus: null, seated: false }));
+  /** What is in our hands (stick or cat id). */
+  holding: string | null;
+}>(() => ({ nearGate: null, focus: null, seated: false, holding: null }));
 
 if (import.meta.env.DEV) {
   // Lets browser automation read where the player is.

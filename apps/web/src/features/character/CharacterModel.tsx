@@ -46,6 +46,8 @@ export interface CharacterMotion {
   sitting?: boolean;
   /** A one-off animation (hug, kick…), timed from `start` (performance.now() / 1000). */
   action?: { kind: EmoteKind; start: number } | null;
+  /** In the hands: a stick (held at the side) or a cat (in both arms). */
+  carry?: 'stick' | 'cat' | null;
 }
 
 type Limbs = {
@@ -53,6 +55,7 @@ type Limbs = {
   arms: Array<Group | null>;
   leaf: Group | null;
   apple: Group | null;
+  stick: Group | null;
 };
 
 export function CharacterModel({
@@ -66,7 +69,13 @@ export function CharacterModel({
 }) {
   const root = useRef<Group>(null);
   const body = useRef<Group>(null);
-  const limbs = useRef<Limbs>({ legs: [null, null], arms: [null, null], leaf: null, apple: null });
+  const limbs = useRef<Limbs>({
+    legs: [null, null],
+    arms: [null, null],
+    leaf: null,
+    apple: null,
+    stick: null,
+  });
   const stride = useRef({ phase: 0, amount: 0 });
   const sit = useRef(0);
   const faceMat = useRef<MeshStandardMaterial>(null);
@@ -100,8 +109,19 @@ export function CharacterModel({
 
     if (legL) legL.rotation.x = mix(swing, -1.4, s) + pose.legL;
     if (legR) legR.rotation.x = mix(-swing, -1.4, s) + pose.legR;
-    if (armL) armL.rotation.set(mix(-swing * 0.8, -0.35, s) + pose.armL[0], 0, pose.armL[1]);
-    if (armR) armR.rotation.set(mix(swing * 0.8, -0.35, s) + pose.armR[0], 0, pose.armR[1]);
+    // A cat is held in both arms, which then do not swing.
+    const cat = m?.carry === 'cat' && !action;
+    if (armL) {
+      if (cat) armL.rotation.set(-1.0, 0, 0.55);
+      else armL.rotation.set(mix(-swing * 0.8, -0.35, s) + pose.armL[0], 0, pose.armL[1]);
+    }
+    if (armR) {
+      if (cat) armR.rotation.set(-1.0, 0, -0.55);
+      else armR.rotation.set(mix(swing * 0.8, -0.35, s) + pose.armR[0], 0, pose.armR[1]);
+    }
+    if (limbs.current.stick) {
+      limbs.current.stick.visible = m?.carry === 'stick' || pose.holding === 'stick';
+    }
     if (limbs.current.leaf) limbs.current.leaf.visible = pose.holding === 'leaf';
     if (limbs.current.apple) {
       limbs.current.apple.visible = pose.holding === 'apple';
@@ -339,6 +359,23 @@ function HeldItems({ limbs }: { limbs: RefObject<Limbs> }) {
         <mesh position={[-0.03, -0.1, 0]} rotation={[0, 0, 0.5]}>
           <cylinderGeometry args={[0.006, 0.006, 0.08, 4]} />
           <Mat color="#6b4a2b" />
+        </mesh>
+      </group>
+      <group
+        position={[0.06, -0.4, 0.04]}
+        rotation={[1.1, 0, 0]}
+        visible={false}
+        ref={(g) => {
+          limbs.current.stick = g;
+        }}
+      >
+        <mesh>
+          <cylinderGeometry args={[0.022, 0.028, 0.62, 5]} />
+          <Mat color="#7a5533" />
+        </mesh>
+        <mesh position={[0.04, 0.12, 0]} rotation={[0, 0, -0.7]}>
+          <cylinderGeometry args={[0.01, 0.012, 0.14, 4]} />
+          <Mat color="#7a5533" />
         </mesh>
       </group>
       <group

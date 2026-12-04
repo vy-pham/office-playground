@@ -16,9 +16,10 @@ import { CharacterModel, type CharacterMotion } from '../character/CharacterMode
 import { EMOTE_SECONDS } from '../character/poses';
 import { nowSeconds } from './fx';
 import { camera, cancelRoute, goTo, player, readMove, route, useWorldUi } from './input';
-import { arrive } from './interact';
+import { arrive, dynamicThings } from './interact';
 import { setAnchor } from './labels';
-import { apples, reportPose, standUp } from './presence';
+import { reportPose, standUp, usePresence } from './presence';
+import { setRendered } from './rendered';
 
 const WALK_SPEED = 3.2;
 const RUN_SPEED = 6;
@@ -90,6 +91,10 @@ function followRoute(s: { x: number; z: number }, dt: number) {
   const ease = route.index === route.points.length - 1 ? Math.min(1, d / 1) : 1;
   return { x: (dx / d) * ease, z: (dz / d) * ease, run: left > RUN_IF_FURTHER_THAN };
 }
+
+/** What kind of thing is in the hands, for the character's pose. */
+export const carryOf = (holding: string | null) =>
+  holding?.startsWith('stick:') ? 'stick' : holding?.startsWith('cat:') ? 'cat' : null;
 
 const turnTowards = (from: number, to: number, k: number) => {
   const diff = Math.atan2(Math.sin(to - from), Math.cos(to - from));
@@ -197,6 +202,7 @@ export function Player({ character }: { character: Character }) {
     if (emote && nowSeconds() - emote.start > EMOTE_SECONDS[emote.kind]) player.emote = null;
     motion.current.action = player.emote;
     motion.current.sitting = !!player.seat;
+    motion.current.carry = carryOf(player.holding);
 
     if (moving) {
       s.facing = turnTowards(s.facing, Math.atan2(wx, wz), Math.min(1, dt * TURN));
@@ -210,6 +216,7 @@ export function Player({ character }: { character: Character }) {
         player.faceTo = null;
     }
     player.facing = s.facing;
+    setRendered(usePresence.getState().selfId, s.x, s.z, s.facing);
 
     if (group.current) {
       group.current.position.set(s.x, 0, s.z);
@@ -219,12 +226,25 @@ export function Player({ character }: { character: Character }) {
 
     const ui = useWorldUi.getState();
     const gate = nearbyGate(s);
+    // Hands full: the prompt is about what you hold (throw it, put it down).
     const near = player.seat
       ? interactableById(player.seat)
-      : nearestInteractable(s, apples.values());
+      : player.holding
+        ? null
+        : nearestInteractable(s, dynamicThings());
     const focus = near ? { id: near.id, kind: near.kind } : null;
-    if (gate !== ui.nearGate || focus?.id !== ui.focus?.id || ui.seated !== !!player.seat) {
-      useWorldUi.setState({ nearGate: gate, focus, seated: !!player.seat });
+    if (
+      gate !== ui.nearGate ||
+      focus?.id !== ui.focus?.id ||
+      ui.seated !== !!player.seat ||
+      ui.holding !== player.holding
+    ) {
+      useWorldUi.setState({
+        nearGate: gate,
+        focus,
+        seated: !!player.seat,
+        holding: player.holding,
+      });
     }
   });
 

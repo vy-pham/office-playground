@@ -24,7 +24,17 @@ import {
 } from '@playground/shared';
 import type { WebSocket } from 'ws';
 import { newOpaqueToken } from '../lib/crypto';
+import { AnimalSim } from './animals';
 import { CourtyardThings } from './things';
+
+const ANIMAL_ACTIONS = new Set([
+  'pickStick',
+  'throwStick',
+  'petDog',
+  'pickCat',
+  'shooCat',
+  'putCat',
+]);
 
 /** Chat: at most this many messages per window per person. */
 const CHAT_BURST = 5;
@@ -63,13 +73,16 @@ export class Room {
   private readonly lastSeen = new Map<string, Pose & { at: number }>();
   private readonly chat: ChatMessage[] = [];
   readonly things: CourtyardThings;
+  readonly animals: AnimalSim;
 
   constructor(
     readonly id: string,
     private readonly now: () => number,
-    random?: () => number,
+    random: () => number = Math.random,
   ) {
     this.things = new CourtyardThings(now, random);
+    // Cats nap on the same seats people sit on.
+    this.animals = new AnimalSim(now, random, this.things.seats);
   }
 
   get online(): PlayerView[] {
@@ -86,7 +99,11 @@ export class Room {
     const at = seated
       ? { x: seated.x, z: seated.z, facing: seated.facing }
       : this.startingPose(id, claimed, previous?.view);
-    Object.assign(client.view, at, { speed: 0, seat: seated?.seat ?? null });
+    Object.assign(client.view, at, {
+      speed: 0,
+      seat: seated?.seat ?? null,
+      holding: previous?.view.holding ?? null,
+    });
     if (previous) this.clients.delete(id);
     this.clients.set(id, client);
     this.send(client, {
@@ -95,7 +112,11 @@ export class Room {
       you: client.view,
       players: this.online.filter((p) => p.id !== id),
       chat: this.chat,
-      world: this.things.state(),
+      world: {
+        ...this.things.state(),
+        animals: this.animals.all(),
+        sticks: this.animals.stickViews(),
+      },
     });
     this.broadcast({ t: previous ? 'update' : 'join', player: client.view }, id);
   }
@@ -106,6 +127,10 @@ export class Room {
     if (this.clients.get(id) !== client) return;
     this.clients.delete(id);
     this.things.leaveSeat(id);
+    if (client.view.holding) {
+      this.animals.dropAll(client.view);
+      this.broadcast({ t: 'sticks', sticks: this.animals.stickViews() });
+    }
     // Someone who left from a seat comes back standing beside it.
     const seat = client.view.seat ? interactableById(client.view.seat) : undefined;
     const spot = seat ? standPoint(seat as SeatSpot, facing) : { x, z };
@@ -175,6 +200,8 @@ export class Room {
     const v = client.view;
     const fail = (code: ActionError) => this.send(client, { t: 'error', code });
 
+    if (ANIMAL_ACTIONS.has(action)) return this.onAnimalAct(client, id, action, fail);
+
     if (action === 'pickApple') {
       const apple = this.things.apples.get(id);
       if (!apple) return fail('GONE');
@@ -193,6 +220,7 @@ export class Room {
     switch (action) {
       case 'sit': {
         const occupant = this.things.seats.get(id);
+        if (occupant?.startsWith('cat:')) return fail('CAT_ON_SEAT');
         if (occupant && occupant !== v.id) return fail('SEAT_TAKEN');
         this.things.leaveSeat(v.id);
         this.things.seats.set(id, v.id);
@@ -212,6 +240,71 @@ export class Room {
       case 'hug':
       case 'pickLeaf':
         return this.emote(client, action, thing);
+    }
+  }
+
+  /** Sticks, the dog and the cats. */
+  private onAnimalAct(
+    client: Client,
+    id: string,
+    action: Extract<ClientMessage, { t: 'act' }>['action'],
+    fail: (code: ActionError) => void,
+  ) {
+    const v = client.view;
+    if (v.seat && action !== 'petDog' && action !== 'putCat') return;
+    const sim = this.animals;
+    const target = sim.thing(id);
+    const sticks = (thrown?: { id: string; from: { x: number; z: number } }) =>
+      this.broadcast(
+        thrown
+          ? { t: 'sticks', sticks: sim.stickViews(), thrown }
+          : { t: 'sticks', sticks: sim.stickViews() },
+      );
+
+    switch (action) {
+      case 'pickStick': {
+        const err = sim.pickStick(v, id);
+        if (err) return fail(err);
+        if (target) this.emote(client, 'pickStick', target);
+        this.broadcast({ t: 'update', player: v });
+        return sticks();
+      }
+      case 'throwStick': {
+        const thrown = sim.throwStick(v);
+        if (typeof thrown === 'string') return fail(thrown);
+        const stick = sim.thing(thrown.id);
+        if (stick) this.emote(client, 'throwStick', stick);
+        this.broadcast({ t: 'update', player: v });
+        return sticks(thrown);
+      }
+      case 'petDog': {
+        const err = sim.petDog(v, id);
+        if (err) return fail(err);
+        if (target) this.emote(client, 'petDog', target);
+        return;
+      }
+      case 'pickCat': {
+        const err = sim.pickCat(v, id);
+        if (err) return fail(err);
+        if (target) this.emote(client, 'pickCat', target);
+        this.broadcast({ t: 'update', player: v });
+        return;
+      }
+      case 'shooCat': {
+        const err = sim.shooCat(v, id);
+        if (err) return fail(err);
+        if (target) this.emote(client, 'shooCat', target);
+        return;
+      }
+      case 'putCat': {
+        const cat = v.holding;
+        const err = sim.putCat(v);
+        if (err) return fail(err);
+        const placed = cat ? sim.thing(cat) : null;
+        if (placed) this.emote(client, 'putCat', placed);
+        this.broadcast({ t: 'update', player: v });
+        return;
+      }
     }
   }
 
@@ -294,6 +387,15 @@ export class Room {
   }
 
   // ── Broadcasting ────────────────────────────────────────────────────────────
+
+  /** Ten times a second: people's moves, then the animals (only while someone is here). */
+  tick() {
+    this.flushMoves();
+    if (this.clients.size === 0) return;
+    const { animals, sticks } = this.animals.tick({ players: this.online });
+    if (animals.length > 0) this.broadcast({ t: 'animals', animals });
+    if (sticks) this.broadcast({ t: 'sticks', sticks: this.animals.stickViews() });
+  }
 
   flushMoves() {
     const moves: MoveTuple[] = [];

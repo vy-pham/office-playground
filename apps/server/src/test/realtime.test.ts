@@ -1,4 +1,5 @@
 import {
+  ANIMALS,
   type AuthResponse,
   CLOSE_CODES,
   DEFAULT_CHARACTER,
@@ -7,6 +8,7 @@ import {
   SEATS,
   type SeatSpot,
   type ServerMessage,
+  STICK_SPOTS,
   TREES,
 } from '@playground/shared';
 import request from 'supertest';
@@ -314,6 +316,23 @@ describe('things in the courtyard', () => {
     await pause();
     a.send({ t: 'act', id: apple.id, action: 'pickApple' });
     expect((await a.next('error')).code).toBe('GONE');
+  });
+
+  it('shows the animals and sticks, which others see being picked up', async () => {
+    const spot = STICK_SPOTS[1] as { x: number; z: number };
+    const a = await connect(ana, at({ x: spot.x - 0.6, z: spot.z }));
+    const welcome = await a.next('welcome');
+    expect(welcome.world.animals.map((x) => x[0])).toEqual(ANIMALS.map((x) => x.id));
+    expect(welcome.world.sticks).toHaveLength(STICK_SPOTS.length);
+    // The animals are alive: updates keep coming.
+    await a.next('animals');
+
+    const b = await connect(binh);
+    await b.next('welcome');
+    a.send({ t: 'act', id: 'stick:1', action: 'pickStick' });
+    expect((await b.next('update')).player.holding).toBe('stick:1');
+    const sticks = await b.next('sticks');
+    expect(sticks.sticks.find((s) => s.id === 'stick:1')?.heldBy).toBe(welcome.you.id);
   });
 
   it('hugs and picks leaves facing the tree', async () => {

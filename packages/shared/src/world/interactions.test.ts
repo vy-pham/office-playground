@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { isFree } from './collision';
 import { COURTYARD, PLAYER_RADIUS } from './courtyard';
 import {
+  appleThing,
   approachPoint,
   inReach,
   LANTERNS,
@@ -61,7 +62,7 @@ describe('interactions', () => {
     if (!tree) throw new Error('no trees');
     const near = { x: tree.x + tree.r + 0.6, z: tree.z };
     expect(nearestInteractable(near)?.id).toBe(tree.id);
-    const apple = { id: 'apple:1', tree: tree.id, x: near.x + 0.3, z: near.z };
+    const apple = appleThing({ id: 'apple:1', tree: tree.id, x: near.x + 0.3, z: near.z });
     expect(nearestInteractable(near, [apple])?.id).toBe('apple:1');
     expect(nearestInteractable({ x: 0, z: 12 })).toBeNull();
   });
