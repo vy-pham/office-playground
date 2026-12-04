@@ -5,7 +5,7 @@ import { useT } from '../../i18n';
 import type { MessageKey } from '../../i18n/messages';
 import { input, player, useWorldUi } from './input';
 import { actOnHeld, heldAction, interactWith, putDownDrink } from './interact';
-import { standUp, usePresence } from './presence';
+import { act, standUp, usePresence } from './presence';
 
 type Key = 'F' | '1' | '2' | '3';
 interface Choice {
@@ -38,6 +38,7 @@ export function ActionPrompt() {
   const seated = useWorldUi((s) => s.seated);
   const holding = useWorldUi((s) => s.holding);
   const cup = usePresence((s) => s.cup);
+  const fishing = usePresence((s) => s.fishing);
   const teapots = usePresence((s) => s.teapots);
   const catOnSeat = usePresence((s) => focus?.kind === 'seat' && !!s.catSeats[focus.id]);
   const lit = usePresence((s) => (focus?.kind === 'lantern' ? s.lit[focus.id] !== false : true));
@@ -56,6 +57,8 @@ export function ActionPrompt() {
   const drink = isDrink(holding) ? cup : null;
   const now = Date.now();
   useTicking((!!drink && drink.readyAt > now) || (!!pot && pot.readyAt > now));
+  // Watch closely for the bite while a line is out.
+  useTicking(!!fishing && fishing.biteAt > now - 3000, 100);
   const dripping = !!drink && drink.readyAt > now;
   const steeping = !!pot && pot.readyAt > now;
 
@@ -103,7 +106,20 @@ export function ActionPrompt() {
     }
   };
 
-  if (seated) {
+  if (fishing) {
+    const bite = now >= fishing.biteAt;
+    title = bite ? (
+      <span className="animate-pulse text-lantern">{t('fish.bite')}</span>
+    ) : (
+      t('fish.waiting')
+    );
+    choices.push({ key: 'F', label: t('act.strike'), onClick: () => act('line', 'strike') });
+    choices.push({
+      key: '2',
+      label: t('act.stopFishing'),
+      onClick: () => act('line', 'stopFishing'),
+    });
+  } else if (seated) {
     choices.push({ key: 'F', label: t('act.stand'), onClick: standUp });
     if (held) heldChoices(['1', '2']);
     else pourChoice('1');

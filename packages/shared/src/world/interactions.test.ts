@@ -24,9 +24,9 @@ const spawn = { x: 0, z: 12 };
 
 describe('interactions', () => {
   it('has two seats per bench, every lantern, and the trees inside the walls', () => {
-    // Four benches in the yard, two at the tea table.
-    expect(SEATS).toHaveLength(12);
-    expect(LANTERNS).toHaveLength(10);
+    // Four benches in the yard, two at the tea table, one by the lake.
+    expect(SEATS).toHaveLength(14);
+    expect(LANTERNS).toHaveLength(12);
     expect(TREES).toHaveLength(10);
   });
 

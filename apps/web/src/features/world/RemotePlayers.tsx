@@ -1,4 +1,4 @@
-import { type Character, DEFAULT_CHARACTER } from '@playground/shared';
+import { type Character, DEFAULT_CHARACTER, FISH_INFO } from '@playground/shared';
 import { useFrame } from '@react-three/fiber';
 import { useEffect, useRef } from 'react';
 import type { Group, Mesh } from 'three';
@@ -72,6 +72,9 @@ function RemotePlayer({ id, character }: { id: string; character: Character }) {
     motion.current.action = target.emote;
     motion.current.carry = carryOf(target.holding);
     motion.current.dripping = !!target.cup && Date.now() < target.cup.readyAt;
+    motion.current.fishing = !!target.fishing;
+    motion.current.bite = !!target.fishing && Date.now() >= target.fishing.biteAt;
+    motion.current.fishColor = target.fish ? FISH_INFO[target.fish.species].color : null;
     motion.current.mood = target.away ? 'away' : target.status;
     setRendered(id, s.x, s.z, s.facing);
 

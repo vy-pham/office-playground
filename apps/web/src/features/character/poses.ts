@@ -32,7 +32,13 @@ export type EmoteKind =
   /** Reaching for the teapot and pouring a cup. */
   | 'pour'
   /** A sip from the cup in the right hand (added on top of holding it at the chest). */
-  | 'sip';
+  | 'sip'
+  /** Rod back over the shoulder, then flicked forward. */
+  | 'cast'
+  /** Yank the rod up, then hold the fish up to look at it. */
+  | 'strike'
+  /** Crouch at the water and let the fish slip out of the hands. */
+  | 'release';
 
 /** How long each plays (s). */
 export const EMOTE_SECONDS: Record<EmoteKind, number> = {
@@ -48,6 +54,9 @@ export const EMOTE_SECONDS: Record<EmoteKind, number> = {
   brew: 2.2,
   pour: 1.5,
   sip: 2,
+  cast: 1.1,
+  strike: 3.4,
+  release: 1.6,
 };
 
 /** Which animation an action plays. */
@@ -70,6 +79,9 @@ export const ACTION_POSE: Partial<Record<ActionId, EmoteKind>> = {
   brewCoffee: 'brew',
   pourTea: 'pour',
   drink: 'sip',
+  cast: 'cast',
+  strike: 'strike',
+  release: 'release',
 };
 
 export interface Pose {
@@ -85,7 +97,7 @@ export interface Pose {
   rootY: number;
   rootZ: number;
   lean: number;
-  holding: 'leaf' | 'apple' | 'stick' | null;
+  holding: 'leaf' | 'apple' | 'stick' | 'rod' | 'fish' | null;
   appleScale: number;
 }
 
@@ -290,6 +302,49 @@ export function poseAt(kind: EmoteKind, e: number): Pose {
           (HAND_TO_MOUTH.arm[1] - HAND_AT_CHEST.arm[1]) * k,
         ],
         elbowR: (HAND_TO_MOUTH.elbow - HAND_AT_CHEST.elbow) * k,
+      };
+    }
+    case 'cast': {
+      // Both hands on the rod: back over the right shoulder, then forward and out.
+      const back = bell(0, 0.3, 0.4, 0.55, e);
+      const out = bell(0.45, 0.65, total - 0.25, total, e);
+      return {
+        ...REST_POSE,
+        armR: [-2.2 * back - 0.9 * out, -0.15 * out],
+        elbowR: -1.0 * back - 0.5 * out,
+        armL: [-1.6 * back - 0.8 * out, 0.35 * out],
+        elbowL: -1.1 * back - 0.7 * out,
+        lean: -0.08 * back + 0.12 * out,
+        holding: 'rod',
+      };
+    }
+    case 'strike': {
+      // A sharp pull up and back, then the fish held up in both hands in front of the face.
+      const yank = bell(0, 0.12, 0.35, 0.6, e);
+      const show = bell(0.55, 0.85, total - 0.35, total, e);
+      const wiggle = Math.sin(e * 18) * 0.06 * show;
+      return {
+        ...REST_POSE,
+        armR: [-1.9 * yank - 1.25 * show, -0.1 * yank - 0.3 * show],
+        elbowR: -0.6 * yank + (-0.9 + wiggle) * show,
+        armL: [-1.6 * yank - 1.25 * show, 0.3 * yank + 0.3 * show],
+        elbowL: -0.7 * yank + (-0.9 - wiggle) * show,
+        lean: -0.15 * yank,
+        holding: e < 0.55 ? 'rod' : 'fish',
+      };
+    }
+    case 'release': {
+      // Crouch at the edge, hands low and forward, then they open.
+      const k = bell(0, 0.35, total - 0.35, total, e);
+      const c = crouch(k);
+      return {
+        ...REST_POSE,
+        ...c,
+        armR: [-1.0 * k, -0.2 * k],
+        elbowR: -0.4 * k,
+        armL: [-1.0 * k, 0.2 * k],
+        elbowL: -0.4 * k,
+        holding: e < 0.95 ? 'fish' : null,
       };
     }
   }

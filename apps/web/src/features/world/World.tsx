@@ -9,6 +9,7 @@ import { CameraRig } from './CameraRig';
 import { Courtyard } from './Courtyard';
 import { DestinationMarker } from './DestinationMarker';
 import { PondLife } from './Fish';
+import { FishingLines } from './FishingLines';
 import { Hud } from './Hud';
 import { bindKeyboard, input } from './input';
 import { LabelProjector } from './labels';
@@ -59,6 +60,7 @@ export default function World({
         <Apples />
         <Animals />
         <PondLife />
+        <FishingLines />
         <FallingLeaves />
         <CameraRig />
         <Occlusion />

@@ -37,6 +37,7 @@ const person = (id: string, x: number, z: number, facing = 0): PlayerView => ({
   seat: null,
   holding: null,
   cup: null,
+  fishing: null,
   status: { kind: 'working', note: null, until: null },
   away: false,
 });

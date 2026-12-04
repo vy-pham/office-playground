@@ -1,9 +1,11 @@
 import {
   type ActionId,
   buildNavGrid,
+  type CatchView,
   COURTYARD,
   COURTYARD_SPAWN,
   type CupView,
+  type FishingView,
   findPath,
   type GateId,
   type InteractableKind,
@@ -59,6 +61,10 @@ export const player = {
   holding: null as string | null,
   /** The drink in our hands, if `holding` is one. */
   cup: null as CupView | null,
+  /** Our line in the water, if fishing. */
+  fishing: null as FishingView | null,
+  /** The fish shown off in our hand (just caught or let go). */
+  fish: null as CatchView | null,
 };
 
 /** Click-to-move: the waypoints still ahead, and where the click landed. */

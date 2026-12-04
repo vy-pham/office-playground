@@ -106,5 +106,24 @@ export const roomMembers = pgTable(
   ],
 );
 
+/** Fish caught at the lotus lake. Let-go fish stay (for the records) with `releasedAt`. */
+export const catches = pgTable(
+  'catches',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    species: text('species').notNull(),
+    weightG: integer('weight_g').notNull(),
+    caughtAt: timestamptz('caught_at').notNull().defaultNow(),
+    releasedAt: timestamptz('released_at'),
+  },
+  (t) => [
+    index('catches_user_idx').on(t.userId, t.caughtAt),
+    index('catches_weight_idx').on(t.weightG),
+  ],
+);
+
 export type User = typeof users.$inferSelect;
 export type Room = typeof rooms.$inferSelect;

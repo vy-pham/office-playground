@@ -36,6 +36,23 @@ export type Prop =
   /** A counter with phin filters: make a Vietnamese drip coffee. */
   | { kind: 'coffeebar'; x: number; z: number }
   | { kind: 'bamboo'; x: number; z: number }
+  /**
+   * The big lotus lake behind the west gate: open water `w` × `d` around (x, z), with a
+   * wooden pier running in from the east shore at `pier.z`.
+   */
+  | {
+      kind: 'lake';
+      x: number;
+      z: number;
+      w: number;
+      d: number;
+      pier: { z: number; length: number; width: number };
+    }
+  /** Where to stand to fish; `facing` points out over the water. */
+  | { kind: 'fishingspot'; x: number; z: number; facing: number }
+  /** The anglers' board: the leaderboard. */
+  | { kind: 'fishboard'; x: number; z: number }
+  | { kind: 'reeds'; x: number; z: number }
   | { kind: 'pond'; x: number; z: number; w: number; d: number }
   | { kind: 'wall'; minX: number; maxX: number; z: number };
 
@@ -55,11 +72,20 @@ export const COURTYARD_YARD = YARD;
 /** The clearing behind the tea gate, where the tea house stands. */
 export const TEA_AREA: Bounds = { minX: -20, maxX: -3, minZ: -33, maxZ: -21.5 };
 
+/** The shore of the lotus lake, west of the yard. */
+export const LAKE_AREA: Bounds = { minX: -38, maxX: -21.5, minZ: -12, maxZ: 10 };
+
 /**
- * Everything walkable lies inside this rectangle: the yard and the tea clearing north of it.
+ * Everything walkable lies inside this rectangle: the yard, the tea clearing north of it and
+ * the lake west of it.
  * The rest of the rectangle is forest, closed off by the invisible `BARRIERS` below.
  */
-const BOUNDS: Bounds = { minX: YARD.minX, maxX: YARD.maxX, minZ: TEA_AREA.minZ, maxZ: YARD.maxZ };
+const BOUNDS: Bounds = {
+  minX: LAKE_AREA.minX,
+  maxX: YARD.maxX,
+  minZ: TEA_AREA.minZ,
+  maxZ: YARD.maxZ,
+};
 export const COURTYARD_BOUNDS = BOUNDS;
 
 type GateProp = Extract<Prop, { kind: 'gate' }>;
@@ -72,6 +98,7 @@ const GATES: GateProp[] = [
 ];
 
 const TEA_GATE = GATES.find((g) => g.id === 'tea') as GateProp;
+const LOTUS_GATE = GATES.find((g) => g.id === 'lotus') as GateProp;
 
 /**
  * North of the yard is forest except for a path through the tea gate into the clearing.
@@ -95,6 +122,46 @@ const BARRIERS: Obstacle[] = [
   },
   // East of the clearing.
   { kind: 'box', minX: TEA_AREA.maxX, maxX: 40, minZ: -60, maxZ: TEA_AREA.maxZ },
+  // West of the yard: forest north and south of the lake shore…
+  { kind: 'box', minX: -60, maxX: YARD.minX, minZ: -60, maxZ: LAKE_AREA.minZ },
+  { kind: 'box', minX: -60, maxX: YARD.minX, minZ: LAKE_AREA.maxZ, maxZ: 60 },
+  // …and between the yard and the shore, except through the lotus gate.
+  {
+    kind: 'box',
+    minX: LAKE_AREA.maxX,
+    maxX: YARD.minX,
+    minZ: LAKE_AREA.minZ,
+    maxZ: LOTUS_GATE.z - LOTUS_GATE.width / 2,
+  },
+  {
+    kind: 'box',
+    minX: LAKE_AREA.maxX,
+    maxX: YARD.minX,
+    minZ: LOTUS_GATE.z + LOTUS_GATE.width / 2,
+    maxZ: LAKE_AREA.maxZ,
+  },
+];
+
+/** The lake, its pier, the fishing spots and the anglers' board. */
+export const LAKE = { x: -30, z: -1, w: 12, d: 16, pier: { z: -1, length: 5, width: 1.8 } };
+const LAKE_PROPS: Prop[] = [
+  { kind: 'lake', ...LAKE },
+  // The end of the pier and three places along the shore, each facing the water.
+  { kind: 'fishingspot', x: -28.4, z: -1, facing: -Math.PI / 2 },
+  { kind: 'fishingspot', x: -31, z: -10.2, facing: 0 },
+  { kind: 'fishingspot', x: -28.5, z: 8.2, facing: Math.PI },
+  { kind: 'fishingspot', x: -37, z: 2.5, facing: Math.PI / 2 },
+  { kind: 'fishboard', x: -22.6, z: -6 },
+  { kind: 'lantern', x: -23.2, z: -3.4 },
+  { kind: 'lantern', x: -23.2, z: 1.4 },
+  { kind: 'bench', x: -32.5, z: 8.8, rot: 0 },
+  { kind: 'reeds', x: -35.2, z: -8.2 },
+  { kind: 'reeds', x: -24.8, z: 6.2 },
+  { kind: 'reeds', x: -35.4, z: 6.3 },
+  { kind: 'reeds', x: -24.7, z: -8.1 },
+  { kind: 'reeds', x: -30, z: 6.6 },
+  { kind: 'tree', x: -37, z: -10.8, variant: 0, scale: 1.1 },
+  { kind: 'tree', x: -36.8, z: 8.9, variant: 1, scale: 1 },
 ];
 
 /** The tea house and what is in it. Counters stand against the back screen. */
@@ -181,9 +248,10 @@ function makeTrees(): Prop[] {
   const gaps = GATES.map((g) => ({ x: g.x, z: g.z }));
   const m = 1.2;
   const inClearing = (x: number, z: number) =>
-    x > TEA_AREA.minX - m && x < TEA_AREA.maxX + m && z > TEA_AREA.minZ - m && z < YARD.minZ;
-  for (let i = 0; i < 220; i++) {
-    const x = -34 + random() * 68;
+    (x > TEA_AREA.minX - m && x < TEA_AREA.maxX + m && z > TEA_AREA.minZ - m && z < YARD.minZ) ||
+    (x > LAKE_AREA.minX - m && x < YARD.minX && z > LAKE_AREA.minZ - m && z < LAKE_AREA.maxZ + m);
+  for (let i = 0; i < 300; i++) {
+    const x = -48 + random() * 82;
     const z = -44 + random() * 72;
     const outside = x < YARD.minX - 1.5 || x > YARD.maxX + 1.5 || z < YARD.minZ - 1.5;
     if (!outside || z > 18 || inClearing(x, z)) continue;
@@ -204,6 +272,7 @@ export const COURTYARD_PROPS: readonly Prop[] = [
   ...GATES,
   ...FIXTURES,
   ...TEA_PROPS,
+  ...LAKE_PROPS,
   ...makeTrees(),
 ];
 
@@ -213,6 +282,7 @@ export const COURTYARD_PATHS: readonly Path[] = [
   { a: { x: -9, z: -11 }, b: { x: -12, z: -19.5 }, width: 2.4 },
   { a: { x: 9, z: -11 }, b: { x: 12, z: -19.5 }, width: 2.4 },
   { a: { x: TEA_GATE.x, z: -19.5 }, b: { x: TEA_GATE.x, z: -25.2 }, width: 2.4 },
+  { a: { x: -20, z: LAKE.pier.z }, b: { x: -24, z: LAKE.pier.z }, width: 2.4 },
 ];
 
 /** The paved square around the pond and in front of the pavilion. */
@@ -225,7 +295,7 @@ export const COURTYARD_SPAWN = { x: 0, z: 12, facing: Math.PI } as const;
 export const GATE_INFO: Record<GateId, { open: boolean }> = {
   tea: { open: true },
   study: { open: false },
-  lotus: { open: false },
+  lotus: { open: true },
   main: { open: false },
 };
 
@@ -253,6 +323,27 @@ function footprint(p: Prop): Obstacle[] {
         { kind: 'box', minX: p.x - 4.5, maxX: p.x + 4.5, minZ: p.z - 3.1, maxZ: p.z - 2.8 },
       ];
     }
+    case 'lake': {
+      // Open water plus its stone rim, leaving the pier walkable.
+      const rim = 0.3;
+      const minX = p.x - p.w / 2 - rim;
+      const maxX = p.x + p.w / 2 + rim;
+      const minZ = p.z - p.d / 2 - rim;
+      const maxZ = p.z + p.d / 2 + rim;
+      const pierN = p.pier.z - p.pier.width / 2;
+      const pierS = p.pier.z + p.pier.width / 2;
+      const pierEnd = p.x + p.w / 2 - p.pier.length;
+      return [
+        { kind: 'box', minX, maxX, minZ, maxZ: pierN },
+        { kind: 'box', minX, maxX, minZ: pierS, maxZ },
+        { kind: 'box', minX, maxX: pierEnd, minZ: pierN, maxZ: pierS },
+      ];
+    }
+    case 'fishboard':
+      return [{ kind: 'box', minX: p.x - 0.2, maxX: p.x + 0.2, minZ: p.z - 1, maxZ: p.z + 1 }];
+    case 'fishingspot':
+    case 'reeds':
+      return [];
     case 'teatable':
       return [{ kind: 'box', minX: p.x - 0.9, maxX: p.x + 0.9, minZ: p.z - 0.4, maxZ: p.z + 0.4 }];
     case 'teastove':

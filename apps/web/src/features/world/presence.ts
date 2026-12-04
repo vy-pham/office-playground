@@ -4,11 +4,14 @@ import {
   type AnimalState,
   type AnimalTuple,
   type AppleView,
+  type CatchView,
   CHAT_HISTORY,
   type ChatMessage,
   CLOSE_CODES,
   type CupView,
   type FeedView,
+  type FishingView,
+  formatWeight,
   MOVE_INTERVAL_MS,
   type PlayerView,
   type ServerMessage,
@@ -20,6 +23,7 @@ import { create } from 'zustand';
 import { API_URL } from '../../lib/config';
 import { api, useSession } from '../../stores/session';
 import { ACTION_POSE, type EmoteKind } from '../character/poses';
+import { fishLocale, fishName } from './fishNames';
 import { nowSeconds, pourFrom, shakeTree } from './fx';
 import { player } from './input';
 import { removeAnchor } from './labels';
@@ -76,6 +80,12 @@ interface PresenceState {
   teapots: Record<string, TeapotView>;
   /** What is in our hands (for the prompt: sips left, a phin still dripping). */
   cup: CupView | null;
+  /** Our line in the water. */
+  fishing: FishingView | null;
+  /** The fish we just caught (shown for a moment), and a counter that changes whenever the
+   * bag does (so an open bag reloads). */
+  caught: { fish: CatchView; n: number } | null;
+  bagVersion: number;
 }
 
 export type ToastKey =
@@ -96,7 +106,9 @@ export type ToastKey =
   | 'brewTea'
   | 'pourTea'
   | 'brewCoffee'
-  | 'cupDone';
+  | 'cupDone'
+  | 'cast'
+  | 'released';
 
 export interface AppleState extends AppleView {
   /** When it started falling (s); 0 = already on the ground when we arrived. */
@@ -111,6 +123,9 @@ export interface Remote {
   seat: string | null;
   holding: string | null;
   cup: CupView | null;
+  fishing: FishingView | null;
+  /** The fish shown off after a catch (or let go). */
+  fish: CatchView | null;
   emote: { kind: EmoteKind; start: number } | null;
   status: StatusKind;
   away: boolean;
@@ -144,6 +159,9 @@ export const usePresence = create<PresenceState>(() => ({
   selfAway: false,
   teapots: {},
   cup: null,
+  fishing: null,
+  caught: null,
+  bagVersion: 0,
 }));
 
 /** When each patch of seed was scattered (s), so it can fade in. */
@@ -172,6 +190,8 @@ const remoteFrom = (p: PlayerView): Remote => ({
   seat: p.seat,
   holding: p.holding,
   cup: p.cup,
+  fishing: p.fishing,
+  fish: null,
   emote: null,
   status: p.status.kind,
   away: p.away,
@@ -318,6 +338,7 @@ function handle(msg: ServerMessage) {
       player.seat = you.seat;
       player.holding = you.holding;
       player.cup = you.cup;
+      player.fishing = you.fishing;
       player.standing = false;
       remotes.clear();
       animals.clear();
@@ -348,6 +369,7 @@ function handle(msg: ServerMessage) {
         lit: msg.world.lanterns,
         teapots: msg.world.teapots,
         cup: you.cup,
+        fishing: you.fishing,
       });
       return;
     }
@@ -366,6 +388,10 @@ function handle(msg: ServerMessage) {
         if (player.cup && !p.cup && player.emote?.kind === 'sip') toast('cupDone');
         player.holding = p.holding;
         player.cup = p.cup;
+        player.fishing = p.fishing;
+        if (JSON.stringify(usePresence.getState().fishing) !== JSON.stringify(p.fishing)) {
+          usePresence.setState({ fishing: p.fishing });
+        }
         if (JSON.stringify(usePresence.getState().cup) !== JSON.stringify(p.cup)) {
           usePresence.setState({ cup: p.cup });
         }
@@ -386,6 +412,7 @@ function handle(msg: ServerMessage) {
           Object.assign(r, { x: p.x, z: p.z, facing: p.facing, seat: p.seat, emote: null });
         r.holding = p.holding;
         r.cup = p.cup;
+        r.fishing = p.fishing;
         r.status = p.status.kind;
         r.away = p.away;
       }
@@ -398,11 +425,35 @@ function handle(msg: ServerMessage) {
       const emote = kind ? { kind, start: nowSeconds() } : null;
       if (self) {
         player.emote = emote;
-        player.faceTo = msg.facing;
+        player.fish = msg.fish ?? null;
+        // Seated (letting a fish go from the bench), the bench decides which way we face.
+        if (!player.seat) player.faceTo = msg.facing;
       } else {
         const r = remotes.get(msg.id);
-        if (r) Object.assign(r, { emote, facing: msg.facing, speed: 0 });
+        if (r) Object.assign(r, { emote, facing: msg.facing, speed: 0, fish: msg.fish ?? null });
       }
+      if (msg.action === 'strike' && msg.fish) {
+        if (self) {
+          usePresence.setState((s) => ({
+            caught: { fish: msg.fish as CatchView, n: (s.caught?.n ?? 0) + 1 },
+            bagVersion: s.bagVersion + 1,
+          }));
+        } else {
+          const name = usePresence.getState().players[msg.id]?.name ?? '';
+          showBubble({
+            id: `catch:${msg.fish.id}`,
+            from: msg.id,
+            name,
+            text: `🎣 ${fishName(msg.fish.species)} · ${formatWeight(msg.fish.weightG, fishLocale())}`,
+            at: Date.now(),
+          });
+        }
+      }
+      if (self && msg.action === 'release') {
+        toast('released');
+        usePresence.setState((s) => ({ bagVersion: s.bagVersion + 1 }));
+      }
+      if (self && msg.action === 'cast') toast('cast');
       if (msg.action === 'kick') {
         shakeTree(msg.target);
         if (msg.apple) apples.set(msg.apple.id, { ...msg.apple, fellAt: nowSeconds() });

@@ -3,6 +3,7 @@ import {
   COURTYARD,
   COURTYARD_SPAWN,
   FISH_FOOD,
+  FISH_INFO,
   interactableById,
   isDrink,
   moveCircle,
@@ -218,6 +219,9 @@ export function Player({ character }: { character: Character }) {
     motion.current.sitting = !!player.seat;
     motion.current.carry = carryOf(player.holding);
     motion.current.dripping = !!player.cup && Date.now() < player.cup.readyAt;
+    motion.current.fishing = !!player.fishing;
+    motion.current.bite = !!player.fishing && Date.now() >= player.fishing.biteAt;
+    motion.current.fishColor = player.fish ? FISH_INFO[player.fish.species].color : null;
     motion.current.mood = usePresence.getState().selfAway
       ? 'away'
       : (useSession.getState().user?.status.kind ?? null);

@@ -19,7 +19,9 @@ export type InteractableKind =
   | 'fishfood'
   | 'teastove'
   | 'coffeebar'
-  | 'teatable';
+  | 'teatable'
+  | 'fishingspot'
+  | 'fishboard';
 
 export const ACTION_IDS = [
   'sit',
@@ -43,6 +45,12 @@ export const ACTION_IDS = [
   'brewCoffee',
   'drink',
   'dropCup',
+  'cast',
+  'strike',
+  'stopFishing',
+  'release',
+  /** Opens the leaderboard (on the client only). */
+  'readBoard',
 ] as const;
 export type ActionId = (typeof ACTION_IDS)[number];
 
@@ -60,6 +68,8 @@ export const ACTIONS: Record<InteractableKind, ActionId[]> = {
   teastove: ['brewTea'],
   coffeebar: ['brewCoffee'],
   teatable: ['pourTea'],
+  fishingspot: ['cast'],
+  fishboard: ['readBoard'],
 };
 
 /** What is held for a `holding` value: a stick or cat id, or a handful of birdseed. */
@@ -85,6 +95,8 @@ export const REACH: Record<InteractableKind, number> = {
   teastove: 1.3,
   coffeebar: 1.3,
   teatable: 1.6,
+  fishingspot: 1.2,
+  fishboard: 1.6,
 };
 
 export interface Interactable {
@@ -164,7 +176,7 @@ export const FISH_FOOD_SACKS: Interactable[] = COURTYARD_PROPS.flatMap((p) =>
   p.kind === 'fishfood' ? [p] : [],
 ).map((p, i) => ({ id: `fishfood:${i}`, kind: 'fishfood' as const, x: p.x, z: p.z, r: 0 }));
 
-const byKind = (kind: 'teastove' | 'coffeebar' | 'teatable') =>
+const byKind = (kind: 'teastove' | 'coffeebar' | 'teatable' | 'fishboard') =>
   COURTYARD_PROPS.flatMap((p) => (p.kind === kind ? [p] : [])).map((p, i) => ({
     id: `${kind}:${i}`,
     kind,
@@ -176,6 +188,23 @@ const byKind = (kind: 'teastove' | 'coffeebar' | 'teatable') =>
 export const TEA_STOVES: Interactable[] = byKind('teastove');
 export const COFFEE_BARS: Interactable[] = byKind('coffeebar');
 export const TEA_TABLES: Interactable[] = byKind('teatable');
+export const FISH_BOARDS: Interactable[] = byKind('fishboard');
+
+export interface FishingSpot extends Interactable {
+  kind: 'fishingspot';
+  /** Out over the water. */
+  facing: number;
+}
+export const FISHING_SPOTS: FishingSpot[] = COURTYARD_PROPS.flatMap((p) =>
+  p.kind === 'fishingspot' ? [p] : [],
+).map((p, i) => ({
+  id: `fishingspot:${i}`,
+  kind: 'fishingspot' as const,
+  x: p.x,
+  z: p.z,
+  r: 0,
+  facing: p.facing,
+}));
 
 const STATIC: Interactable[] = [
   ...SEATS,
@@ -186,6 +215,8 @@ const STATIC: Interactable[] = [
   ...TEA_STOVES,
   ...COFFEE_BARS,
   ...TEA_TABLES,
+  ...FISHING_SPOTS,
+  ...FISH_BOARDS,
 ];
 
 type PondProp = Extract<Prop, { kind: 'pond' }>;
