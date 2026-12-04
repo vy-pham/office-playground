@@ -18,6 +18,8 @@ import { RoomsPanel, SharePanel, toggleRoomsUi, useRoomsUi } from '../rooms/Room
 import { navigate } from '../rooms/route';
 import { ActionPrompt, Toast } from './ActionPrompt';
 import { ChatPanel, useChatHotkey } from './ChatPanel';
+import { CatchCard, FishingPanel } from './FishingPanel';
+import { toggleFishing, useFishingUi } from './fishingUi';
 import { useWorldUi } from './input';
 import { Joystick } from './Joystick';
 import { PeoplePanel } from './PeoplePanel';
@@ -50,6 +52,7 @@ export function Hud({
   const [statusOpen, setStatusOpen] = useState(false);
   const myStatus = user.status.kind;
   const roomsUi = useRoomsUi((s) => s.open);
+  const fishingOpen = useFishingUi((s) => s.open);
   useChatHotkey();
   const area = room === MAIN_ROOM ? t('world.area.courtyard') : t('rooms.named', { id: room });
 
@@ -115,6 +118,7 @@ export function Hud({
       <div className="flex flex-col items-center gap-3">
         <ConnectionNotice />
         {!statusOpen && <StatusChip />}
+        <CatchCard />
         <Toast />
         <ActionPrompt />
         {nearGate && nearGate !== 'main' && !GATE_INFO[nearGate].open && (
@@ -123,6 +127,7 @@ export function Hud({
           </Glass>
         )}
         {statusOpen && <StatusPanel onClose={() => setStatusOpen(false)} />}
+        <FishingPanel />
         {(chatOpen || peopleOpen) && (
           <div className="flex w-full flex-col items-stretch gap-3 sm:flex-row sm:items-end sm:justify-between">
             <div>{chatOpen && <ChatPanel />}</div>
@@ -153,6 +158,12 @@ export function Hud({
               active={statusOpen}
               onClick={() => setStatusOpen((v) => !v)}
               icon={<span className="text-base leading-none">{STATUS_EMOJI[myStatus]}</span>}
+            />
+            <ToolButton
+              label={t('toolbar.fish')}
+              active={fishingOpen !== null}
+              onClick={() => toggleFishing('bag')}
+              icon={<span className="text-base leading-none">🎣</span>}
             />
             <ToolButton
               label={t('toolbar.character')}
@@ -200,7 +211,7 @@ function ToolButton({
       }`}
     >
       {icon}
-      <span className="hidden sm:inline">{label}</span>
+      <span className="hidden whitespace-nowrap md:inline">{label}</span>
       {count !== undefined && (
         <span
           className={`rounded-full px-1.5 text-xs tabular-nums ${active ? 'bg-cream/20' : 'bg-ink/10'}`}

@@ -10,8 +10,15 @@ import {
   isDrink,
   SEEDS,
 } from '@playground/shared';
+import { openFishing } from './fishingUi';
 import { goTo, player, route } from './input';
-import { act, animals, apples, standUp, sticks } from './presence';
+import { animals, apples, act as send, standUp, sticks } from './presence';
+
+/** Sends an action; reading the board only opens it here. */
+function act(id: string, action: ActionId) {
+  if (action === 'readBoard') openFishing('board');
+  else send(id, action);
+}
 
 /**
  * Things that come and go or move: apples and sticks on the ground, the dog, cats that

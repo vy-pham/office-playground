@@ -11,6 +11,8 @@ import type { Mailer } from './mail/mailer';
 import { authRoutes } from './modules/auth/auth.routes';
 import { AuthService } from './modules/auth/auth.service';
 import { TokenService } from './modules/auth/token.service';
+import { fishingRoutes } from './modules/fishing/fishing.routes';
+import { FishingService } from './modules/fishing/fishing.service';
 import { roomsRoutes } from './modules/rooms/rooms.routes';
 import { RoomsService } from './modules/rooms/rooms.service';
 import { loadUserView } from './modules/users/user-view';
@@ -70,7 +72,9 @@ export function createApp({
   app.use(authRoutes(auth, authLimiter));
   // The hub asks the rooms service who may enter; the service asks the hub who is online.
   let rooms: RoomsService | null = null;
+  const fishing = new FishingService({ db, clock });
   const realtime = new RealtimeHub({
+    fishing,
     clock,
     tokens,
     loadUser: (id) => loadUserView(db, id, clock()),
@@ -82,6 +86,7 @@ export function createApp({
     online: (id) => realtime.onlineIn(id),
     closeRoom: (id) => realtime.closeRoom(id),
   });
+  app.use(fishingRoutes(fishing, authenticate(tokens)));
   app.use(roomsRoutes(rooms, authenticate(tokens), authLimiter));
   app.use(
     usersRoutes(db, authenticate(tokens), clock, (userId) => void realtime.userChanged(userId)),

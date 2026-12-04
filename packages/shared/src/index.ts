@@ -8,6 +8,7 @@ export * from './world/animals';
 export * from './world/astro';
 export * from './world/collision';
 export * from './world/courtyard';
+export * from './world/fishing';
 export * from './world/interactions';
 export * from './world/pathfinding';
 export * from './world/tea';

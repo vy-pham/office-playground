@@ -5,6 +5,7 @@ import {
   CLOSE_CODES,
   COFFEE_BARS,
   DEFAULT_CHARACTER,
+  FISHING_SPOTS,
   type Interactable,
   LANTERNS,
   SEATS,
@@ -420,5 +421,78 @@ describe('the tea house', () => {
     await a.next('welcome');
     a.send({ t: 'act', id: stove.id, action: 'brewTea' });
     expect((await a.next('error')).code).toBe('TOO_FAR');
+  });
+});
+
+describe('the lotus lake', () => {
+  const at = (p: { x: number; z: number }) => ({ at: { x: p.x, z: p.z, facing: 0 } });
+  const pause = (ms = 350) => new Promise((r) => setTimeout(r, ms));
+  const spot = FISHING_SPOTS[0] as Interactable;
+
+  it('casts from a spot (others see the bobber), and an early strike scares the fish', async () => {
+    const a = await connect(ana, at(spot));
+    const me = (await a.next('welcome')).you;
+    const b = await connect(binh);
+    await b.next('welcome');
+    a.send({ t: 'act', id: spot.id, action: 'cast' });
+    expect((await b.next('emote')).action).toBe('cast');
+    const cast = (await b.next('update')).player;
+    expect(cast).toMatchObject({ id: me.id, fishing: { spot: spot.id } });
+    expect(cast.fishing?.biteAt).toBeGreaterThan(Date.now() + 1000);
+
+    await pause();
+    a.send({ t: 'act', id: 'line', action: 'strike' });
+    expect((await a.next('error')).code).toBe('TOO_EARLY');
+    expect((await b.next('update')).player.fishing).toBeNull();
+  });
+
+  it('reels in when walking off, and refuses spots out of reach', async () => {
+    const a = await connect(ana, at(spot));
+    await a.next('welcome');
+    a.send({ t: 'act', id: spot.id, action: 'cast' });
+    await a.next('update');
+    a.send({ t: 'move', x: spot.x + 1, z: spot.z, facing: 0, speed: 3 });
+    expect((await a.next('update')).player.fishing).toBeNull();
+    const other = FISHING_SPOTS[1] as Interactable;
+    await pause();
+    a.send({ t: 'act', id: other.id, action: 'cast' });
+    expect((await a.next('error')).code).toBe('TOO_FAR');
+  });
+
+  it('a full bag must be emptied first; letting go needs the water nearby', async () => {
+    const res = await request(t.app)
+      .get('/fishing/bag')
+      .set('authorization', `Bearer ${ana.accessToken}`)
+      .expect(200);
+    expect(res.body).toEqual({ fish: [], size: 20 });
+    const { catches } = await import('../db/schema');
+    const userId = (
+      await request(t.app).get('/me').set('authorization', `Bearer ${ana.accessToken}`)
+    ).body.id as string;
+    const rows = await t.database.db
+      .insert(catches)
+      .values(Array.from({ length: 20 }, () => ({ userId, species: 'ro', weightG: 100 })))
+      .returning();
+
+    const away = await connect(ana);
+    await away.next('welcome');
+    away.send({ t: 'act', id: rows[0]?.id ?? '', action: 'release' });
+    expect((await away.next('error')).code).toBe('TOO_FAR');
+    away.ws.close();
+    await away.closed;
+
+    const a = await connect(ana, at(spot));
+    await a.next('welcome');
+    a.send({ t: 'act', id: spot.id, action: 'cast' });
+    expect((await a.next('error')).code).toBe('BAG_FULL');
+    await pause();
+    a.send({ t: 'act', id: rows[0]?.id ?? '', action: 'release' });
+    const let_go = await a.next('emote');
+    expect(let_go).toMatchObject({ action: 'release', fish: { species: 'ro', weightG: 100 } });
+    const board = await request(t.app)
+      .get('/fishing/leaderboard')
+      .set('authorization', `Bearer ${ana.accessToken}`)
+      .expect(200);
+    expect(board.body.mostThisWeek[0]).toMatchObject({ name: 'Ana', count: 20 });
   });
 });

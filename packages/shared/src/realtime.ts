@@ -2,6 +2,7 @@ import { z } from 'zod';
 import type { Character } from './character';
 import type { StatusView } from './status';
 import type { AnimalTuple, FeedView, StickView } from './world/animals';
+import type { CatchView, FishingView } from './world/fishing';
 import { ACTION_IDS, type ActionId, type AppleView } from './world/interactions';
 import type { CupView, TeapotView } from './world/tea';
 
@@ -83,6 +84,8 @@ export interface PlayerView {
   holding: string | null;
   /** The drink in their hands, when `holding` is one. */
   cup: CupView | null;
+  /** Their line in the water, if fishing. */
+  fishing: FishingView | null;
   status: StatusView;
   /** Tab hidden or idle for a while. */
   away: boolean;
@@ -126,6 +129,8 @@ export interface Emote {
   facing: number;
   /** A kick that shook an apple loose. */
   apple?: AppleView;
+  /** The fish just caught, or let go. */
+  fish?: CatchView;
 }
 
 export type ActionError =
@@ -140,7 +145,13 @@ export type ActionError =
   /** No tea on the table. */
   | 'POT_EMPTY'
   /** There is still tea on the table: no need for another pot. */
-  | 'POT_FULL';
+  | 'POT_FULL'
+  /** Struck before anything bit: the fish swam off. */
+  | 'TOO_EARLY'
+  /** Struck too late (or not at all). */
+  | 'GOT_AWAY'
+  /** The bag is full: let some go first. */
+  | 'BAG_FULL';
 
 export type ServerMessage =
   | {

@@ -1,6 +1,8 @@
 import {
   ACTIONS,
   type ActionError,
+  BAG_SIZE,
+  type CatchView,
   CHAT_HISTORY,
   type ChatMessage,
   type ClientMessage,
@@ -8,6 +10,7 @@ import {
   COURTYARD_SPAWN,
   clampToBounds,
   type Emote,
+  FISHING_SPOTS,
   type Interactable,
   inReach,
   interactableById,
@@ -16,6 +19,7 @@ import {
   MAX_MOVE_SPEED,
   MOVE_INTERVAL_MS,
   type MoveTuple,
+  nearWater,
   PLAYER_RADIUS,
   type PlayerView,
   type SeatSpot,
@@ -26,6 +30,7 @@ import {
 import type { WebSocket } from 'ws';
 import { newOpaqueToken } from '../lib/crypto';
 import { AnimalSim } from './animals';
+import { Angling, type FishStore } from './fishing';
 import { putDown, TeaHouse } from './tea';
 import { CourtyardThings } from './things';
 
@@ -44,7 +49,9 @@ const ANIMAL_ACTIONS = new Set([
 
 const TEA_ACTIONS = new Set(['brewTea', 'pourTea', 'brewCoffee', 'drink', 'dropCup']);
 /** What can be done sitting down (pouring from the bench at the table, drinking). */
+const FISH_ACTIONS = new Set(['cast', 'strike', 'stopFishing', 'release']);
 const FROM_SEAT = new Set([
+  'release',
   'petDog',
   'putCat',
   'throwSeeds',
@@ -75,6 +82,8 @@ export interface Client {
   window: { start: number; count: number };
   alive: boolean;
   lastActionAt: number;
+  /** Waiting on the database for a cast or a catch. */
+  busy?: boolean;
 }
 
 export type Pose = { x: number; z: number; facing: number };
@@ -93,12 +102,15 @@ export class Room {
   readonly things: CourtyardThings;
   readonly animals: AnimalSim;
   readonly tea: TeaHouse;
+  readonly angling: Angling;
 
   constructor(
     readonly id: string,
     private readonly now: () => number,
     random: () => number = Math.random,
+    private readonly fish?: FishStore,
   ) {
+    this.angling = new Angling(now, random);
     this.things = new CourtyardThings(now, random);
     // Cats nap on the same seats people sit on.
     this.animals = new AnimalSim(now, random, this.things.seats);
@@ -124,6 +136,7 @@ export class Room {
       seat: seated?.seat ?? null,
       holding: previous?.view.holding ?? null,
       cup: previous?.view.cup ?? null,
+      fishing: previous?.view.fishing ?? null,
     });
     if (previous) this.clients.delete(id);
     this.clients.set(id, client);
@@ -152,6 +165,8 @@ export class Room {
     this.things.leaveSeat(id);
     // A drink is just set down; a stick or cat is dropped where they stood.
     if (isDrink(client.view.holding)) putDown(client.view);
+    this.angling.forget(id);
+    client.view.fishing = null;
     if (client.view.holding) {
       this.animals.dropAll(client.view);
       this.broadcast({ t: 'sticks', sticks: this.animals.stickViews() });
@@ -232,8 +247,17 @@ export class Room {
     const fail = (code: ActionError) => this.send(client, { t: 'error', code });
 
     if (v.seat && action !== 'sit' && !FROM_SEAT.has(action)) return;
+    // Hands on the rod: reel in before doing anything else.
+    if (v.fishing && !FISH_ACTIONS.has(action)) return;
     if (ANIMAL_ACTIONS.has(action)) return this.onAnimalAct(client, id, action, fail);
     if (TEA_ACTIONS.has(action)) return this.onTeaAct(client, id, action, fail);
+    if (FISH_ACTIONS.has(action)) {
+      this.onFishAct(client, id, action, fail).catch((err) => {
+        client.busy = false;
+        console.error('fishing failed', err);
+      });
+      return;
+    }
 
     if (action === 'pickApple') {
       const apple = this.things.apples.get(id);
@@ -378,6 +402,83 @@ export class Room {
     }
   }
 
+  /** The lake: cast, strike, reel in, let a fish go. */
+  private async onFishAct(
+    client: Client,
+    id: string,
+    action: Extract<ClientMessage, { t: 'act' }>['action'],
+    fail: (code: ActionError) => void,
+  ) {
+    const v = client.view;
+    const here = () => this.clients.get(v.id) === client;
+    const ahead = (): Interactable => ({
+      id: 'water',
+      kind: 'fishingspot',
+      x: v.x + Math.sin(v.facing),
+      z: v.z + Math.cos(v.facing),
+      r: 0,
+    });
+    if (client.busy) return;
+    switch (action) {
+      case 'cast': {
+        const spot = FISHING_SPOTS.find((s) => s.id === id);
+        if (!spot || v.fishing) return;
+        if (v.holding) return fail('HANDS_FULL');
+        if (!inReach(v, spot, REACH_SLACK)) return fail('TOO_FAR');
+        if (this.fish) {
+          client.busy = true;
+          const n = await this.fish.bagCount(v.id);
+          client.busy = false;
+          if (n >= BAG_SIZE) return fail('BAG_FULL');
+          if (!here() || v.fishing || v.holding || v.seat) return;
+        }
+        this.angling.cast(v, spot);
+        const bobber = v.fishing as unknown as { x: number; z: number };
+        this.emote(client, 'cast', { id: 'bobber', kind: 'fishingspot', ...bobber, r: 0 });
+        this.broadcast({ t: 'update', player: v });
+        return;
+      }
+      case 'stopFishing':
+        if (!v.fishing) return;
+        this.angling.stop(v);
+        this.broadcast({ t: 'update', player: v });
+        return;
+      case 'strike': {
+        if (!v.fishing) return fail('GONE');
+        const got = this.angling.strike(v);
+        if (typeof got === 'string') {
+          fail(got);
+          this.broadcast({ t: 'update', player: v });
+          return;
+        }
+        client.busy = true;
+        const fish: CatchView = this.fish
+          ? await this.fish.add(v.id, got.species, got.weightG)
+          : {
+              id: newOpaqueToken().slice(0, 16),
+              species: got.species,
+              weightG: got.weightG,
+              caughtAt: new Date(this.now()).toISOString(),
+            };
+        client.busy = false;
+        this.emote(client, 'strike', ahead(), undefined, fish);
+        this.broadcast({ t: 'update', player: v });
+        return;
+      }
+      case 'release': {
+        if (v.fishing || v.holding) return fail('HANDS_FULL');
+        if (!nearWater(v)) return fail('TOO_FAR');
+        if (!this.fish) return fail('GONE');
+        client.busy = true;
+        const fish = await this.fish.release(v.id, id);
+        client.busy = false;
+        if (!fish) return fail('GONE');
+        if (here()) this.emote(client, 'release', ahead(), undefined, fish);
+        return;
+      }
+    }
+  }
+
   /** The tea house: brew, pour, drink, put down. */
   private onTeaAct(
     client: Client,
@@ -437,6 +538,7 @@ export class Room {
     action: Emote['action'],
     target: Interactable,
     apple?: Emote['apple'],
+    fish?: CatchView,
   ) {
     const v = client.view;
     // Seated people stay facing the way the bench lets them.
@@ -444,6 +546,7 @@ export class Room {
     v.speed = 0;
     const msg: Emote = { t: 'emote', id: v.id, action, target: target.id, facing: v.facing };
     if (apple) msg.apple = apple;
+    if (fish) msg.fish = fish;
     this.broadcast(msg);
   }
 
@@ -490,6 +593,11 @@ export class Room {
     v.speed = round(Math.min(m.speed, MAX_MOVE_SPEED));
     client.lastMoveAt = now;
     client.dirty = true;
+    // Walking off pulls the line out of the water.
+    if (v.fishing && this.angling.movedAway(v)) {
+      this.angling.stop(v);
+      this.broadcast({ t: 'update', player: v });
+    }
   }
 
   private onSay(client: Client, text: string, now: number) {
@@ -523,6 +631,17 @@ export class Room {
     if (feeds) this.broadcast({ t: 'feeds', feeds: this.animals.feedViews() });
     for (const player of players) this.broadcast({ t: 'update', player });
     for (const table of this.tea.clearCold()) this.broadcast({ t: 'teapot', table, pot: null });
+    // Bites nobody struck at: the fish got away.
+    for (const id of this.angling.missed()) {
+      const c = this.clients.get(id);
+      if (!c) {
+        this.angling.forget(id);
+        continue;
+      }
+      this.angling.stop(c.view);
+      this.send(c, { t: 'error', code: 'GOT_AWAY' });
+      this.broadcast({ t: 'update', player: c.view });
+    }
   }
 
   flushMoves() {

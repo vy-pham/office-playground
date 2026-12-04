@@ -11,6 +11,7 @@ import {
 } from '@playground/shared';
 import { type RawData, type WebSocket, WebSocketServer } from 'ws';
 import type { TokenService } from '../modules/auth/token.service';
+import type { FishStore } from './fishing';
 import { type Client, Room } from './room';
 
 /** Seconds to send `hello` after connecting. */
@@ -27,6 +28,8 @@ export interface RealtimeDeps {
   canEnter: (userId: string, roomId: string) => Promise<'ok' | 'forbidden' | 'missing'>;
   now?: () => number;
   random?: () => number;
+  /** Where caught fish are kept. */
+  fishing?: FishStore;
   /** The app clock, for timed statuses (tests move it by hand). */
   clock?: () => Date;
 }
@@ -73,7 +76,7 @@ export class RealtimeHub {
   room(id: string): Room {
     let room = this.rooms.get(id);
     if (!room) {
-      room = new Room(id, this.now, this.deps.random);
+      room = new Room(id, this.now, this.deps.random, this.deps.fishing);
       this.rooms.set(id, room);
     }
     return room;
@@ -206,6 +209,7 @@ export class RealtimeHub {
         seat: null,
         holding: null,
         cup: null,
+        fishing: null,
         status: user.status,
         away: false,
       },

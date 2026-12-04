@@ -51,6 +51,11 @@ export interface CharacterMotion {
   carry?: 'stick' | 'cat' | 'seeds' | 'fishfood' | 'tea' | 'coffee' | null;
   /** The phin on the coffee is still dripping. */
   dripping?: boolean;
+  /** Holding a rod out over the water; `bite` while the bobber is dipping. */
+  fishing?: boolean;
+  bite?: boolean;
+  /** Colour of the fish shown in the hands (after a catch, or letting one go). */
+  fishColor?: string | null;
   /** Status animation played while standing still or sitting (laptop, tea…). */
   mood?: Mood | null;
 }
@@ -72,6 +77,8 @@ type Limbs = {
   coffee: Group | null;
   phin: Group | null;
   drips: Group | null;
+  rod: Group | null;
+  fish: Group | null;
   laptop: Group | null;
   headphones: Group | null;
   headset: Group | null;
@@ -104,6 +111,8 @@ export function CharacterModel({
     coffee: null,
     phin: null,
     drips: null,
+    rod: null,
+    fish: null,
     laptop: null,
     headphones: null,
     headset: null,
@@ -151,7 +160,7 @@ export function CharacterModel({
     if (kneeL) kneeL.rotation.x = mix(lift(w.phase + 0.6), 1.45, s) + pose.kneeL;
     if (kneeR) kneeR.rotation.x = mix(lift(w.phase + Math.PI + 0.6), 1.45, s) + pose.kneeR;
     // Status animation: only standing still or sitting, hands free, nothing else playing.
-    const still = speed < 0.15 && !action && !m?.carry;
+    const still = speed < 0.15 && !action && !m?.carry && !m?.fishing;
     moodBlend.current += ((m?.mood && still ? 1 : 0) - moodBlend.current) * Math.min(1, delta * 4);
     const k = moodBlend.current;
     const mood = m?.mood && k > 0.01 ? moodPose(m.mood, t, s > 0.5) : null;
@@ -159,6 +168,9 @@ export function CharacterModel({
 
     // A cat is cradled in both arms (elbows bent), which then do not swing.
     const cat = m?.carry === 'cat' && !action;
+    // Rod held out in both hands, twitching when something bites.
+    const rodOut = !!m?.fishing && !action;
+    const tug = m?.bite ? Math.sin(t * 22) * 0.08 : Math.sin(t * 1.3) * 0.02;
     // A drink is held at the chest in the right hand; a sip lifts it from there.
     const drink = m?.carry === 'tea' || m?.carry === 'coffee';
     const [elbowL, elbowR] = limbs.current.elbows;
@@ -166,6 +178,7 @@ export function CharacterModel({
     const relaxed = -0.12 - 0.3 * w.amount;
     if (armL) {
       if (cat) armL.rotation.set(-0.7, 0, 0.5);
+      else if (rodOut) armL.rotation.set(-0.85 + tug, 0, 0.4);
       else {
         const x = mix(-swing * 0.8, -0.35, s) + pose.armL[0];
         armL.rotation.set(
@@ -176,11 +189,12 @@ export function CharacterModel({
       }
     }
     if (elbowL) {
-      const x = cat ? -0.95 : mix(relaxed, -0.7, s) + pose.elbowL;
+      const x = cat ? -0.95 : rodOut ? -0.75 : mix(relaxed, -0.7, s) + pose.elbowL;
       elbowL.rotation.x = mood && !cat ? mix(x, mood.elbowL, k) : x;
     }
     if (armR) {
       if (cat) armR.rotation.set(-0.7, 0, -0.5);
+      else if (rodOut) armR.rotation.set(-0.95 + tug, 0, -0.1);
       else if (drink) {
         armR.rotation.set(
           HAND_AT_CHEST.arm[0] + pose.armR[0],
@@ -199,9 +213,11 @@ export function CharacterModel({
     if (elbowR) {
       const x = cat
         ? -0.95
-        : drink
-          ? HAND_AT_CHEST.elbow + pose.elbowR
-          : mix(relaxed, -0.7, s) + pose.elbowR;
+        : rodOut
+          ? -0.5
+          : drink
+            ? HAND_AT_CHEST.elbow + pose.elbowR
+            : mix(relaxed, -0.7, s) + pose.elbowR;
       elbowR.rotation.x = mood && !cat ? mix(x, mood.elbowR, k) : x;
     }
     // Things in the right hand that must stay upright however the arm bends (a cup), or
@@ -243,6 +259,22 @@ export function CharacterModel({
         drop.position.y = 0.1 - e * 0.07;
         drop.visible = !!m?.dripping;
       });
+    }
+    if (L.rod) {
+      L.rod.visible = rodOut || pose.holding === 'rod';
+      // The rod points ahead and up whatever the arm does.
+      L.rod.rotation.x = -handPitch + 1.0;
+    }
+    if (L.fish) {
+      L.fish.visible = pose.holding === 'fish' && !!m?.fishColor;
+      L.fish.rotation.x = -handPitch;
+      L.fish.rotation.z = Math.sin(t * 14) * 0.25;
+      if (m?.fishColor) {
+        for (const child of L.fish.children) {
+          const mat = (child as unknown as { material?: MeshStandardMaterial }).material;
+          if (mat?.userData.tint) mat.color.set(m.fishColor);
+        }
+      }
     }
     if (L.laptop) {
       L.laptop.visible = shown(mood?.laptop);
@@ -751,6 +783,44 @@ function HeldItems({ limbs }: { limbs: RefObject<Limbs> }) {
             </mesh>
           ))}
         </group>
+      </group>
+      <group
+        position={[0.04, -0.4, 0.05]}
+        visible={false}
+        ref={(g) => {
+          limbs.current.rod = g;
+        }}
+      >
+        {/* A bamboo rod with a reel, its butt in the hand. */}
+        <mesh position={[0, 0.75, 0]}>
+          <cylinderGeometry args={[0.008, 0.016, 1.7, 5]} />
+          <Mat color="#b99555" />
+        </mesh>
+        <mesh position={[0, 0.12, 0.03]} rotation={[0, 0, Math.PI / 2]}>
+          <cylinderGeometry args={[0.035, 0.035, 0.03, 10]} />
+          <Mat color="#3a3f44" />
+        </mesh>
+      </group>
+      <group
+        position={[0.06, -0.42, 0.08]}
+        visible={false}
+        ref={(g) => {
+          limbs.current.fish = g;
+        }}
+      >
+        {/* A fish lying across the hands, side on; tinted per species. */}
+        <mesh scale={[1, 0.42, 0.22]}>
+          <sphereGeometry args={[0.15, 10, 8]} />
+          <meshStandardMaterial color="#a8874f" flatShading userData={{ tint: true }} />
+        </mesh>
+        <mesh position={[-0.17, 0, 0]} rotation={[0, 0, Math.PI / 2]} scale={[1, 1, 0.3]}>
+          <coneGeometry args={[0.07, 0.09, 4]} />
+          <meshStandardMaterial color="#a8874f" flatShading userData={{ tint: true }} />
+        </mesh>
+        <mesh position={[0.1, 0.02, 0.03]}>
+          <sphereGeometry args={[0.012, 5, 4]} />
+          <Mat color="#1d1a17" />
+        </mesh>
       </group>
       <group
         position={[0.06, -0.39, 0.06]}

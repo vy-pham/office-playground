@@ -1,5 +1,6 @@
 import { COURTYARD_PATHS, COURTYARD_PLAZA, COURTYARD_PROPS, type Prop } from '@playground/shared';
 import { memo } from 'react';
+import { FishBoard, FishingSpot, Lake, Reeds } from './props/Lake';
 import { WORLD } from './props/palette';
 import {
   Bench,
@@ -64,6 +65,14 @@ function PropView({ prop }: { prop: Prop }) {
       return <CoffeeBar {...prop} />;
     case 'bamboo':
       return <Bamboo {...prop} />;
+    case 'lake':
+      return <Lake {...prop} />;
+    case 'fishingspot':
+      return <FishingSpot {...prop} />;
+    case 'fishboard':
+      return <FishBoard {...prop} />;
+    case 'reeds':
+      return <Reeds {...prop} />;
   }
 }
 
