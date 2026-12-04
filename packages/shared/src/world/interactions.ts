@@ -1,5 +1,5 @@
 import type { Vec2 } from './collision';
-import { COURTYARD_BOUNDS, COURTYARD_PROPS, type Prop } from './courtyard';
+import { COURTYARD_PROPS, COURTYARD_YARD, type Prop } from './courtyard';
 
 /**
  * Things in the courtyard you can use, derived from the layout so they always sit where the
@@ -16,7 +16,10 @@ export type InteractableKind =
   | 'dog'
   | 'cat'
   | 'nest'
-  | 'fishfood';
+  | 'fishfood'
+  | 'teastove'
+  | 'coffeebar'
+  | 'teatable';
 
 export const ACTION_IDS = [
   'sit',
@@ -35,6 +38,11 @@ export const ACTION_IDS = [
   'throwSeeds',
   'takeFishFood',
   'throwFishFood',
+  'brewTea',
+  'pourTea',
+  'brewCoffee',
+  'drink',
+  'dropCup',
 ] as const;
 export type ActionId = (typeof ACTION_IDS)[number];
 
@@ -49,6 +57,9 @@ export const ACTIONS: Record<InteractableKind, ActionId[]> = {
   cat: ['pickCat', 'shooCat'],
   nest: ['takeSeeds'],
   fishfood: ['takeFishFood'],
+  teastove: ['brewTea'],
+  coffeebar: ['brewCoffee'],
+  teatable: ['pourTea'],
 };
 
 /** What is held for a `holding` value: a stick or cat id, or a handful of birdseed. */
@@ -71,6 +82,9 @@ export const REACH: Record<InteractableKind, number> = {
   cat: 1.3,
   nest: 1.3,
   fishfood: 1.2,
+  teastove: 1.3,
+  coffeebar: 1.3,
+  teatable: 1.6,
 };
 
 export interface Interactable {
@@ -87,6 +101,8 @@ export interface SeatSpot extends Interactable {
   /** The bench's index and the unit vector across it (one of the two sides it can face). */
   bench: number;
   normal: Vec2;
+  /** At a table: you always sit facing `normal` and get up behind the bench. */
+  fixed: boolean;
 }
 
 export interface AppleView {
@@ -105,7 +121,8 @@ const BENCHES = COURTYARD_PROPS.filter((p): p is BenchProp => p.kind === 'bench'
 /** Two places on each bench, half a metre either side of the middle. */
 export const SEATS: SeatSpot[] = BENCHES.flatMap((b, bench) => {
   const along = b.rot === 0 ? { x: 1, z: 0 } : { x: 0, z: 1 };
-  const normal = b.rot === 0 ? { x: 0, z: 1 } : { x: 1, z: 0 };
+  const k = b.faces ?? 1;
+  const normal = b.rot === 0 ? { x: 0, z: k } : { x: k, z: 0 };
   return [-0.5, 0.5].map((offset, slot) => ({
     id: `seat:${bench}:${slot}`,
     kind: 'seat' as const,
@@ -114,6 +131,7 @@ export const SEATS: SeatSpot[] = BENCHES.flatMap((b, bench) => {
     r: 0,
     bench,
     normal,
+    fixed: b.faces !== undefined,
   }));
 });
 
@@ -125,10 +143,10 @@ export const LANTERNS: Interactable[] = COURTYARD_PROPS.flatMap((p) =>
 export const TREES: Array<Interactable & { scale: number }> = COURTYARD_PROPS.filter(
   (p): p is TreeProp =>
     p.kind === 'tree' &&
-    p.x > COURTYARD_BOUNDS.minX &&
-    p.x < COURTYARD_BOUNDS.maxX &&
-    p.z > COURTYARD_BOUNDS.minZ &&
-    p.z < COURTYARD_BOUNDS.maxZ,
+    p.x > COURTYARD_YARD.minX &&
+    p.x < COURTYARD_YARD.maxX &&
+    p.z > COURTYARD_YARD.minZ &&
+    p.z < COURTYARD_YARD.maxZ,
 ).map((p, i) => ({
   id: `tree:${i}`,
   kind: 'tree' as const,
@@ -146,7 +164,29 @@ export const FISH_FOOD_SACKS: Interactable[] = COURTYARD_PROPS.flatMap((p) =>
   p.kind === 'fishfood' ? [p] : [],
 ).map((p, i) => ({ id: `fishfood:${i}`, kind: 'fishfood' as const, x: p.x, z: p.z, r: 0 }));
 
-const STATIC: Interactable[] = [...SEATS, ...LANTERNS, ...TREES, ...NESTS, ...FISH_FOOD_SACKS];
+const byKind = (kind: 'teastove' | 'coffeebar' | 'teatable') =>
+  COURTYARD_PROPS.flatMap((p) => (p.kind === kind ? [p] : [])).map((p, i) => ({
+    id: `${kind}:${i}`,
+    kind,
+    x: p.x,
+    z: p.z,
+    r: 0,
+  }));
+
+export const TEA_STOVES: Interactable[] = byKind('teastove');
+export const COFFEE_BARS: Interactable[] = byKind('coffeebar');
+export const TEA_TABLES: Interactable[] = byKind('teatable');
+
+const STATIC: Interactable[] = [
+  ...SEATS,
+  ...LANTERNS,
+  ...TREES,
+  ...NESTS,
+  ...FISH_FOOD_SACKS,
+  ...TEA_STOVES,
+  ...COFFEE_BARS,
+  ...TEA_TABLES,
+];
 
 type PondProp = Extract<Prop, { kind: 'pond' }>;
 const pond = COURTYARD_PROPS.find((p): p is PondProp => p.kind === 'pond');
@@ -201,9 +241,9 @@ export function nearestInteractable(p: Vec2, extra: Iterable<Interactable> = [])
     const d = distanceTo(p, thing);
     if (d > REACH[thing.kind]) return;
     // Small things win ties: an apple at the foot of a tree, or the cat on a seat, is what
-    // you meant.
-    const big = thing.kind === 'seat' || thing.kind === 'lantern' || thing.kind === 'tree';
-    const score = d - (big || thing.kind === 'nest' || thing.kind === 'fishfood' ? 0 : 0.6);
+    // you meant. Fixed things (seats, lanterns, counters…) do not.
+    const small = isDynamicKind(thing.kind);
+    const score = d - (small ? 0.6 : 0);
     if (!best || score < best.d) best = { thing, d: score };
   };
   for (const thing of STATIC) consider(thing);
@@ -221,28 +261,40 @@ export const appleThing = (a: AppleView): Interactable => ({
 
 /**
  * Where you end up when sitting on `seat` coming from `from`: backs to the middle of the
- * bench, facing the side you came from. `stand` is where you get up to (clear of the bench).
+ * bench, facing the side you came from (or the table). `stand` is where you get up to,
+ * clear of the bench: in front of it, or behind a bench at a table.
  */
 export function seatPose(seat: SeatSpot, from: Vec2) {
-  const side = (from.x - seat.x) * seat.normal.x + (from.z - seat.z) * seat.normal.z >= 0 ? 1 : -1;
+  const towards = (from.x - seat.x) * seat.normal.x + (from.z - seat.z) * seat.normal.z;
+  const side = seat.fixed || towards >= 0 ? 1 : -1;
   const n = { x: seat.normal.x * side, z: seat.normal.z * side };
+  const out = seat.fixed ? -0.8 : 0.8;
   return {
     x: seat.x + n.x * 0.06,
     z: seat.z + n.z * 0.06,
     facing: Math.atan2(n.x, n.z),
-    stand: { x: seat.x + n.x * 0.8, z: seat.z + n.z * 0.8 },
+    stand: { x: seat.x + n.x * out, z: seat.z + n.z * out },
   };
 }
 
 /** Getting up from a pose made by `seatPose` (the facing says which side). */
 export function standPoint(seat: SeatSpot, facing: number): Vec2 {
-  return { x: seat.x + Math.sin(facing) * 0.8, z: seat.z + Math.cos(facing) * 0.8 };
+  const out = seat.fixed ? -0.8 : 0.8;
+  return { x: seat.x + Math.sin(facing) * out, z: seat.z + Math.cos(facing) * out };
 }
 
 /** A walkable spot next to `thing`, on the side facing `from`: where to walk to use it. */
 export function approachPoint(thing: Interactable, from: Vec2): Vec2 {
   if (thing.kind === 'seat') return seatPose(thing as SeatSpot, from).stand;
   if (thing.kind === 'apple' || thing.kind === 'stick') return { x: thing.x, z: thing.z };
+  // Counters stand against a wall: step up to the front. The table has benches along both
+  // sides: stand at an end.
+  if (thing.kind === 'teastove' || thing.kind === 'coffeebar') {
+    return { x: thing.x, z: thing.z + 0.75 };
+  }
+  if (thing.kind === 'teatable') {
+    return { x: thing.x + (from.x < thing.x ? -1.35 : 1.35), z: thing.z };
+  }
   const dx = from.x - thing.x;
   const dz = from.z - thing.z;
   const d = Math.hypot(dx, dz) || 1;

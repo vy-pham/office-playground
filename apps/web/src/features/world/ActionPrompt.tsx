@@ -1,29 +1,134 @@
-import { ACTIONS, type ActionId } from '@playground/shared';
-import { useEffect } from 'react';
+import { ACTIONS, inReach, isDrink, TEA_TABLES, type TeapotView } from '@playground/shared';
+import { type ReactNode, useEffect, useState } from 'react';
 import { Glass } from '../../components/ui';
 import { useT } from '../../i18n';
 import type { MessageKey } from '../../i18n/messages';
-import { input, useWorldUi } from './input';
-import { actOnHeld, heldAction, interactWith } from './interact';
+import { input, player, useWorldUi } from './input';
+import { actOnHeld, heldAction, interactWith, putDownDrink } from './interact';
 import { standUp, usePresence } from './presence';
 
+type Key = 'F' | '1' | '2' | '3';
+interface Choice {
+  key: Key;
+  label: string;
+  onClick: () => void;
+  disabled?: boolean;
+}
+const KEY_CODES: Record<string, Key> = { KeyF: 'F', Digit1: '1', Digit2: '2', Digit3: '3' };
+
+/** Re-renders every `ms` while `active` (for countdowns). */
+function useTicking(active: boolean, ms = 500) {
+  const [, setN] = useState(0);
+  useEffect(() => {
+    if (!active) return;
+    const id = setInterval(() => setN((n) => n + 1), ms);
+    return () => clearInterval(id);
+  }, [active, ms]);
+}
+
+const secondsUntil = (at: number, now: number) => Math.max(1, Math.ceil((at - now) / 1000));
+
 /**
- * What you can do with the thing in reach, as buttons with their keys:
- * F for the first action, 1–3 when there are several (trees).
+ * What you can do right now, as buttons with their keys: with the thing in reach (F for the
+ * first action, 1–3 when there are several), with what is in your hands, or from a seat.
  */
 export function ActionPrompt() {
   const t = useT();
   const focus = useWorldUi((s) => s.focus);
   const seated = useWorldUi((s) => s.seated);
   const holding = useWorldUi((s) => s.holding);
+  const cup = usePresence((s) => s.cup);
+  const teapots = usePresence((s) => s.teapots);
   const catOnSeat = usePresence((s) => focus?.kind === 'seat' && !!s.catSeats[focus.id]);
   const lit = usePresence((s) => (focus?.kind === 'lantern' ? s.lit[focus.id] !== false : true));
   const seatTaken = usePresence(
     (s) => focus?.kind === 'seat' && Object.values(s.players).some((p) => p.seat === focus.id),
   );
 
-  const actions: ActionId[] = focus && !seated ? ACTIONS[focus.kind] : [];
-  const many = actions.length > 1;
+  // The table within reach (standing at it, or sitting on its bench) and its pot.
+  const table =
+    focus?.kind === 'teatable'
+      ? TEA_TABLES.find((x) => x.id === focus.id)
+      : seated
+        ? TEA_TABLES.find((x) => inReach(player, x))
+        : undefined;
+  const pot: TeapotView | undefined = table ? teapots[table.id] : undefined;
+  const drink = isDrink(holding) ? cup : null;
+  const now = Date.now();
+  useTicking((!!drink && drink.readyAt > now) || (!!pot && pot.readyAt > now));
+  const dripping = !!drink && drink.readyAt > now;
+  const steeping = !!pot && pot.readyAt > now;
+
+  let title: ReactNode = null;
+  let note: string | null = null;
+  const choices: Choice[] = [];
+  const held = holding ? heldAction() : null;
+
+  if (drink) {
+    title = dripping
+      ? t('tea.dripping', { s: secondsUntil(drink.readyAt, now) })
+      : t(drink.kind === 'tea' ? 'tea.teaHeld' : 'tea.coffeeHeld', { n: drink.sips });
+  } else if (held) {
+    title = t(
+      held === 'throwStick'
+        ? 'thing.stickHeld'
+        : held === 'throwSeeds'
+          ? 'thing.seedsHeld'
+          : held === 'throwFishFood'
+            ? 'thing.fishFoodHeld'
+            : 'thing.catHeld',
+    );
+  }
+  const heldChoices = (keys: [Key, Key]) => {
+    if (!held) return;
+    choices.push({
+      key: keys[0],
+      label: t(`act.${held}` as MessageKey),
+      onClick: actOnHeld,
+      disabled: dripping,
+    });
+    if (drink) choices.push({ key: keys[1], label: t('act.dropCup'), onClick: putDownDrink });
+  };
+  const pourChoice = (key: Key) => {
+    if (!table) return;
+    if (!pot) note = t('tea.empty');
+    else if (steeping) note = t('tea.steeping', { s: secondsUntil(pot.readyAt, now) });
+    else {
+      note = t('tea.cups', { n: pot.cups });
+      choices.push({
+        key,
+        label: t('act.pourTea'),
+        onClick: () => interactWith(table.id, 'pourTea'),
+      });
+    }
+  };
+
+  if (seated) {
+    choices.push({ key: 'F', label: t('act.stand'), onClick: standUp });
+    if (held) heldChoices(['1', '2']);
+    else pourChoice('1');
+  } else if (held) {
+    heldChoices(['F', '2']);
+  } else if (focus) {
+    title = t(`thing.${focus.kind}` as MessageKey);
+    const actions = ACTIONS[focus.kind];
+    const many = actions.length > 1;
+    if (catOnSeat) note = t('act.catOnSeat');
+    else if (seatTaken) note = t('act.seatTaken');
+    else if (focus.kind === 'teatable') pourChoice('F');
+    else if (focus.kind === 'teastove' && Object.keys(teapots).length > 0) {
+      note = t('tea.potOnTable');
+    } else {
+      actions.forEach((a, i) => {
+        choices.push({
+          key: many ? (String(i + 1) as Key) : 'F',
+          label:
+            a === 'toggle' ? t(lit ? 'act.lightOff' : 'act.lightOn') : t(`act.${a}` as MessageKey),
+          onClick: () => interactWith(focus.id, a),
+        });
+      });
+    }
+  }
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -32,71 +137,28 @@ export function ActionPrompt() {
       if (el && (el.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName))) {
         return;
       }
-      if (seated && e.code === 'KeyF') {
-        standUp();
-        return;
-      }
-      if (holding && e.code === 'KeyF') {
-        actOnHeld();
-        return;
-      }
-      if (!focus) return;
-      const index = e.code === 'KeyF' ? 0 : ['Digit1', 'Digit2', 'Digit3'].indexOf(e.code);
-      const action = actions[index];
-      if (index >= 0 && action) interactWith(focus.id, action);
+      const key = KEY_CODES[e.code];
+      const choice = key && choices.find((c) => c.key === key);
+      if (choice && !choice.disabled) choice.onClick();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [focus, seated, holding, actions]);
+  });
 
-  if (seated) {
-    return (
-      <Glass className="pointer-events-auto flex animate-rise items-center gap-1 rounded-full p-1.5">
-        <ActionButton keyLabel="F" label={t('act.stand')} onClick={standUp} />
-      </Glass>
-    );
-  }
-  const held = holding ? heldAction() : null;
-  if (held) {
-    return (
-      <Glass className="pointer-events-auto flex animate-rise items-center gap-1 rounded-full p-1.5">
-        <span className="px-3 font-semibold text-sm">
-          {t(
-            held === 'throwStick'
-              ? 'thing.stickHeld'
-              : held === 'throwSeeds'
-                ? 'thing.seedsHeld'
-                : held === 'throwFishFood'
-                  ? 'thing.fishFoodHeld'
-                  : 'thing.catHeld',
-          )}
-        </span>
-        <ActionButton keyLabel="F" label={t(`act.${held}` as MessageKey)} onClick={actOnHeld} />
-      </Glass>
-    );
-  }
-  if (!focus) return null;
-
-  const label = (a: ActionId) =>
-    a === 'toggle' ? t(lit ? 'act.lightOff' : 'act.lightOn') : t(`act.${a}` as MessageKey);
-
+  if (!title && !note && choices.length === 0) return null;
   return (
     <Glass className="pointer-events-auto flex animate-rise items-center gap-1 rounded-full p-1.5">
-      <span className="px-3 font-semibold text-sm">{t(`thing.${focus.kind}` as MessageKey)}</span>
-      {catOnSeat ? (
-        <span className="px-3 text-muted-dark text-sm">{t('act.catOnSeat')}</span>
-      ) : seatTaken ? (
-        <span className="px-3 text-muted-dark text-sm">{t('act.seatTaken')}</span>
-      ) : (
-        actions.map((a, i) => (
-          <ActionButton
-            key={a}
-            keyLabel={many ? String(i + 1) : 'F'}
-            label={label(a)}
-            onClick={() => interactWith(focus.id, a)}
-          />
-        ))
-      )}
+      {title && <span className="px-3 font-semibold text-sm">{title}</span>}
+      {note && <span className="px-3 text-muted-dark text-sm">{note}</span>}
+      {choices.map((c) => (
+        <ActionButton
+          key={c.key}
+          keyLabel={c.key}
+          label={c.label}
+          onClick={c.onClick}
+          disabled={c.disabled}
+        />
+      ))}
     </Glass>
   );
 }
@@ -105,16 +167,19 @@ function ActionButton({
   keyLabel,
   label,
   onClick,
+  disabled,
 }: {
   keyLabel: string;
   label: string;
   onClick: () => void;
+  disabled?: boolean;
 }) {
   return (
     <button
       type="button"
       onClick={onClick}
-      className="flex h-10 items-center gap-2 rounded-full bg-ink px-3 font-semibold text-cream text-sm transition hover:bg-ink-2"
+      disabled={disabled}
+      className="flex h-10 items-center gap-2 rounded-full bg-ink px-3 font-semibold text-cream text-sm transition hover:bg-ink-2 disabled:opacity-40"
     >
       <kbd className="flex size-6 items-center justify-center rounded-md bg-cream/15 font-sans text-xs">
         {keyLabel}

@@ -1,4 +1,11 @@
-import { COURTYARD_PROPS, GATE_INFO, type StatusView } from '@playground/shared';
+import {
+  COURTYARD_PROPS,
+  GATE_INFO,
+  type StatusView,
+  TEA_TABLES,
+  type TeapotView,
+} from '@playground/shared';
+import { useEffect, useState } from 'react';
 import { useT } from '../../i18n';
 import type { MessageKey } from '../../i18n/messages';
 import { useSession } from '../../stores/session';
@@ -28,6 +35,9 @@ export function WorldLabels({ selfName }: { selfName: string }) {
           </div>
         </WorldLabel>
       ))}
+      {TEA_TABLES.map((table) => (
+        <TeapotLabel key={table.id} id={table.id} x={table.x} z={table.z} />
+      ))}
       {Object.values(players).map((p) => (
         <WorldLabel key={p.id} id={`p:${p.id}`}>
           <NameTag name={p.name} bubble={bubbles[p.id]} status={p.status} away={p.away} />
@@ -44,6 +54,28 @@ export function WorldLabels({ selfName }: { selfName: string }) {
         />
       </WorldLabel>
     </div>
+  );
+}
+
+/** Above the tea table: how many cups are left, or that it is still steeping. */
+function TeapotLabel({ id, x, z }: { id: string; x: number; z: number }) {
+  const t = useT();
+  const pot: TeapotView | undefined = usePresence((s) => s.teapots[id]);
+  const steeping = !!pot && pot.readyAt > Date.now();
+  // Re-render once it has steeped.
+  const [, setN] = useState(0);
+  useEffect(() => {
+    if (!pot || !steeping) return;
+    const timer = setTimeout(() => setN((n) => n + 1), pot.readyAt - Date.now() + 50);
+    return () => clearTimeout(timer);
+  }, [pot, steeping]);
+  if (!pot) return null;
+  return (
+    <WorldLabel id={`teapot:${id}`} position={[x, 1.45, z]}>
+      <div className="whitespace-nowrap rounded-full bg-paper/90 px-3 py-1 font-semibold text-ink text-sm shadow">
+        🍵 {steeping ? t('tea.labelSteeping') : t('tea.label', { n: pot.cups })}
+      </div>
+    </WorldLabel>
   );
 }
 

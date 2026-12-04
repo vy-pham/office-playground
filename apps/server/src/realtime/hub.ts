@@ -205,6 +205,7 @@ export class RealtimeHub {
         speed: 0,
         seat: null,
         holding: null,
+        cup: null,
         status: user.status,
         away: false,
       },

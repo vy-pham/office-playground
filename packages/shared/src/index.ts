@@ -10,3 +10,4 @@ export * from './world/collision';
 export * from './world/courtyard';
 export * from './world/interactions';
 export * from './world/pathfinding';
+export * from './world/tea';

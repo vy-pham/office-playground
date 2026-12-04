@@ -7,18 +7,20 @@ import {
   CHAT_HISTORY,
   type ChatMessage,
   CLOSE_CODES,
+  type CupView,
   type FeedView,
   MOVE_INTERVAL_MS,
   type PlayerView,
   type ServerMessage,
   type StatusKind,
   type StickView,
+  type TeapotView,
 } from '@playground/shared';
 import { create } from 'zustand';
 import { API_URL } from '../../lib/config';
 import { api, useSession } from '../../stores/session';
 import { ACTION_POSE, type EmoteKind } from '../character/poses';
-import { nowSeconds, shakeTree } from './fx';
+import { nowSeconds, pourFrom, shakeTree } from './fx';
 import { player } from './input';
 import { removeAnchor } from './labels';
 
@@ -70,6 +72,10 @@ interface PresenceState {
   feeds: FeedView[];
   /** We are shown as away (tab hidden or idle). */
   selfAway: boolean;
+  /** Table id → the pot of tea on it. */
+  teapots: Record<string, TeapotView>;
+  /** What is in our hands (for the prompt: sips left, a phin still dripping). */
+  cup: CupView | null;
 }
 
 export type ToastKey =
@@ -86,7 +92,11 @@ export type ToastKey =
   | 'scattered'
   | 'fishFood'
   | 'fishFed'
-  | 'focusDone';
+  | 'focusDone'
+  | 'brewTea'
+  | 'pourTea'
+  | 'brewCoffee'
+  | 'cupDone';
 
 export interface AppleState extends AppleView {
   /** When it started falling (s); 0 = already on the ground when we arrived. */
@@ -100,6 +110,7 @@ export interface Remote {
   speed: number;
   seat: string | null;
   holding: string | null;
+  cup: CupView | null;
   emote: { kind: EmoteKind; start: number } | null;
   status: StatusKind;
   away: boolean;
@@ -131,6 +142,8 @@ export const usePresence = create<PresenceState>(() => ({
   catSeats: {},
   feeds: [],
   selfAway: false,
+  teapots: {},
+  cup: null,
 }));
 
 /** When each patch of seed was scattered (s), so it can fade in. */
@@ -158,6 +171,7 @@ const remoteFrom = (p: PlayerView): Remote => ({
   speed: p.speed,
   seat: p.seat,
   holding: p.holding,
+  cup: p.cup,
   emote: null,
   status: p.status.kind,
   away: p.away,
@@ -303,6 +317,7 @@ function handle(msg: ServerMessage) {
       sent.x = Number.NaN;
       player.seat = you.seat;
       player.holding = you.holding;
+      player.cup = you.cup;
       player.standing = false;
       remotes.clear();
       animals.clear();
@@ -331,6 +346,8 @@ function handle(msg: ServerMessage) {
         chat: msg.chat,
         apples: [...apples.values()],
         lit: msg.world.lanterns,
+        teapots: msg.world.teapots,
+        cup: you.cup,
       });
       return;
     }
@@ -345,7 +362,13 @@ function handle(msg: ServerMessage) {
           player.emote = null;
           player.teleport = { x: p.x, z: p.z, facing: p.facing };
         }
+        // The last sip: say how good it was.
+        if (player.cup && !p.cup && player.emote?.kind === 'sip') toast('cupDone');
         player.holding = p.holding;
+        player.cup = p.cup;
+        if (JSON.stringify(usePresence.getState().cup) !== JSON.stringify(p.cup)) {
+          usePresence.setState({ cup: p.cup });
+        }
         // Our status as the server sees it (a timer may have run out).
         const user = useSession.getState().user;
         if (user && JSON.stringify(user.status) !== JSON.stringify(p.status)) {
@@ -362,6 +385,7 @@ function handle(msg: ServerMessage) {
         if (r.seat !== p.seat)
           Object.assign(r, { x: p.x, z: p.z, facing: p.facing, seat: p.seat, emote: null });
         r.holding = p.holding;
+        r.cup = p.cup;
         r.status = p.status.kind;
         r.away = p.away;
       }
@@ -397,6 +421,10 @@ function handle(msg: ServerMessage) {
       if (self && msg.action === 'throwSeeds') toast('scattered');
       if (self && msg.action === 'takeFishFood') toast('fishFood');
       if (self && msg.action === 'throwFishFood') toast('fishFed');
+      if (self && msg.action === 'brewTea') toast('brewTea');
+      if (self && msg.action === 'pourTea') toast('pourTea');
+      if (self && msg.action === 'brewCoffee') toast('brewCoffee');
+      if (msg.action === 'pourTea') pourFrom(msg.target);
       usePresence.setState({ apples: [...apples.values()] });
       return;
     }
@@ -411,6 +439,12 @@ function handle(msg: ServerMessage) {
       if (msg.thrown)
         thrownSticks.set(msg.thrown.id, { from: msg.thrown.from, start: nowSeconds() });
       setSticks(msg.sticks);
+      return;
+    case 'teapot':
+      usePresence.setState((s) => {
+        const { [msg.table]: _, ...rest } = s.teapots;
+        return { teapots: msg.pot ? { ...rest, [msg.table]: msg.pot } : rest };
+      });
       return;
     case 'lantern':
       lanterns.set(msg.id, msg.lit);

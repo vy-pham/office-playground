@@ -13,7 +13,7 @@ import {
 } from 'three';
 import { drawFace, FACE_CANVAS } from './faceTexture';
 import { type Mood, moodPose } from './moods';
-import { type EmoteKind, poseAt, REST_POSE } from './poses';
+import { type EmoteKind, HAND_AT_CHEST, poseAt, REST_POSE } from './poses';
 
 /**
  * A chibi character built from primitives, so every option is just a prop and no model
@@ -47,8 +47,10 @@ export interface CharacterMotion {
   sitting?: boolean;
   /** A one-off animation (hug, kick…), timed from `start` (performance.now() / 1000). */
   action?: { kind: EmoteKind; start: number } | null;
-  /** In the hands: a stick (held at the side) or a cat (in both arms). */
-  carry?: 'stick' | 'cat' | 'seeds' | 'fishfood' | null;
+  /** In the hands: a stick (held at the side), a cat (in both arms), a drink (at the chest). */
+  carry?: 'stick' | 'cat' | 'seeds' | 'fishfood' | 'tea' | 'coffee' | null;
+  /** The phin on the coffee is still dripping. */
+  dripping?: boolean;
   /** Status animation played while standing still or sitting (laptop, tea…). */
   mood?: Mood | null;
 }
@@ -67,6 +69,9 @@ type Limbs = {
   phone: Group | null;
   cup: Group | null;
   steam: Group | null;
+  coffee: Group | null;
+  phin: Group | null;
+  drips: Group | null;
   laptop: Group | null;
   headphones: Group | null;
   headset: Group | null;
@@ -96,6 +101,9 @@ export function CharacterModel({
     phone: null,
     cup: null,
     steam: null,
+    coffee: null,
+    phin: null,
+    drips: null,
     laptop: null,
     headphones: null,
     headset: null,
@@ -151,6 +159,8 @@ export function CharacterModel({
 
     // A cat is cradled in both arms (elbows bent), which then do not swing.
     const cat = m?.carry === 'cat' && !action;
+    // A drink is held at the chest in the right hand; a sip lifts it from there.
+    const drink = m?.carry === 'tea' || m?.carry === 'coffee';
     const [elbowL, elbowR] = limbs.current.elbows;
     // Relaxed elbows: a slight bend, more while walking; on the lap when seated.
     const relaxed = -0.12 - 0.3 * w.amount;
@@ -171,7 +181,13 @@ export function CharacterModel({
     }
     if (armR) {
       if (cat) armR.rotation.set(-0.7, 0, -0.5);
-      else {
+      else if (drink) {
+        armR.rotation.set(
+          HAND_AT_CHEST.arm[0] + pose.armR[0],
+          0,
+          HAND_AT_CHEST.arm[1] + pose.armR[1],
+        );
+      } else {
         const x = mix(swing * 0.8, -0.35, s) + pose.armR[0];
         armR.rotation.set(
           mood ? mix(x, mood.armR[0], k) : x,
@@ -181,7 +197,11 @@ export function CharacterModel({
       }
     }
     if (elbowR) {
-      const x = cat ? -0.95 : mix(relaxed, -0.7, s) + pose.elbowR;
+      const x = cat
+        ? -0.95
+        : drink
+          ? HAND_AT_CHEST.elbow + pose.elbowR
+          : mix(relaxed, -0.7, s) + pose.elbowR;
       elbowR.rotation.x = mood && !cat ? mix(x, mood.elbowR, k) : x;
     }
     // Things in the right hand that must stay upright however the arm bends (a cup), or
@@ -196,16 +216,32 @@ export function CharacterModel({
       L.phone.visible = shown(mood?.phone);
       L.phone.rotation.x = -handPitch + 1.07;
     }
+    const tea = m?.carry === 'tea';
+    // Raised past halfway to the lips: no steam in the face.
+    const sipping = action?.kind === 'sip' && pose.armR[0] < -0.5;
     if (L.cup) {
-      L.cup.visible = shown(mood?.cup);
+      L.cup.visible = tea || shown(mood?.cup);
       L.cup.rotation.x = -handPitch;
     }
     if (L.steam) {
-      L.steam.visible = shown(mood?.cup) && !mood?.sipping;
+      L.steam.visible = tea ? !sipping : shown(mood?.cup) && !mood?.sipping;
       L.steam.children.forEach((puff, i) => {
         const e = (t * 0.6 + i / 3) % 1;
         puff.position.set(Math.sin(t * 2 + i) * 0.015, 0.06 + e * 0.16, 0);
         puff.scale.setScalar(0.6 + e * 0.8);
+      });
+    }
+    if (L.coffee) {
+      L.coffee.visible = m?.carry === 'coffee';
+      L.coffee.rotation.x = -handPitch;
+    }
+    if (L.phin) L.phin.visible = !!m?.dripping;
+    if (L.drips) {
+      // Drops falling from the phin into the glass.
+      L.drips.children.forEach((drop, i) => {
+        const e = (t * 1.4 + i / 2) % 1;
+        drop.position.y = 0.1 - e * 0.07;
+        drop.visible = !!m?.dripping;
       });
     }
     if (L.laptop) {
@@ -665,6 +701,53 @@ function HeldItems({ limbs }: { limbs: RefObject<Limbs> }) {
             <mesh key={i}>
               <sphereGeometry args={[0.018, 6, 5]} />
               <meshBasicMaterial color="#ffffff" transparent opacity={0.45} depthWrite={false} />
+            </mesh>
+          ))}
+        </group>
+      </group>
+      <group
+        position={[0.05, -0.4, 0.07]}
+        visible={false}
+        ref={(g) => {
+          limbs.current.coffee = g;
+        }}
+      >
+        {/* A small glass of black coffee; a phin filter sits on top while it drips. */}
+        <mesh position={[0, 0.045, 0]}>
+          <cylinderGeometry args={[0.042, 0.036, 0.09, 10]} />
+          <meshStandardMaterial color="#e8f0ef" transparent opacity={0.45} roughness={0.2} />
+        </mesh>
+        <mesh position={[0, 0.03, 0]}>
+          <cylinderGeometry args={[0.036, 0.033, 0.055, 10]} />
+          <Mat color="#3b2417" />
+        </mesh>
+        <group
+          ref={(g) => {
+            limbs.current.phin = g;
+          }}
+        >
+          <mesh position={[0, 0.094, 0]}>
+            <cylinderGeometry args={[0.058, 0.058, 0.006, 12]} />
+            <Mat color="#b9bcbf" flat={false} />
+          </mesh>
+          <mesh position={[0, 0.13, 0]}>
+            <cylinderGeometry args={[0.04, 0.034, 0.07, 12]} />
+            <Mat color="#c9ccce" flat={false} />
+          </mesh>
+          <mesh position={[0, 0.17, 0]}>
+            <cylinderGeometry args={[0.044, 0.044, 0.01, 12]} />
+            <Mat color="#a9acaf" flat={false} />
+          </mesh>
+        </group>
+        <group
+          ref={(g) => {
+            limbs.current.drips = g;
+          }}
+        >
+          {[0, 1].map((i) => (
+            <mesh key={i}>
+              <sphereGeometry args={[0.006, 5, 4]} />
+              <Mat color="#2a170e" />
             </mesh>
           ))}
         </group>

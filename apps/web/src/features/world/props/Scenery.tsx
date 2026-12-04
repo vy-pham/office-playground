@@ -329,7 +329,7 @@ export function Clock({ x, z }: PropOf<'clock'>) {
 }
 
 /** A hip roof: a four-sided cone stretched along x. */
-function Roof({
+export function Roof({
   width,
   depth,
   height,

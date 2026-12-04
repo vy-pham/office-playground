@@ -71,6 +71,7 @@ function RemotePlayer({ id, character }: { id: string; character: Character }) {
     }
     motion.current.action = target.emote;
     motion.current.carry = carryOf(target.holding);
+    motion.current.dripping = !!target.cup && Date.now() < target.cup.readyAt;
     motion.current.mood = target.away ? 'away' : target.status;
     setRendered(id, s.x, s.z, s.facing);
 

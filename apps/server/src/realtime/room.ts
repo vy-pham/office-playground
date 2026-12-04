@@ -11,6 +11,7 @@ import {
   type Interactable,
   inReach,
   interactableById,
+  isDrink,
   isFree,
   MAX_MOVE_SPEED,
   MOVE_INTERVAL_MS,
@@ -25,6 +26,7 @@ import {
 import type { WebSocket } from 'ws';
 import { newOpaqueToken } from '../lib/crypto';
 import { AnimalSim } from './animals';
+import { putDown, TeaHouse } from './tea';
 import { CourtyardThings } from './things';
 
 const ANIMAL_ACTIONS = new Set([
@@ -38,6 +40,18 @@ const ANIMAL_ACTIONS = new Set([
   'throwSeeds',
   'takeFishFood',
   'throwFishFood',
+]);
+
+const TEA_ACTIONS = new Set(['brewTea', 'pourTea', 'brewCoffee', 'drink', 'dropCup']);
+/** What can be done sitting down (pouring from the bench at the table, drinking). */
+const FROM_SEAT = new Set([
+  'petDog',
+  'putCat',
+  'throwSeeds',
+  'throwFishFood',
+  'pourTea',
+  'drink',
+  'dropCup',
 ]);
 
 /** Chat: at most this many messages per window per person. */
@@ -78,6 +92,7 @@ export class Room {
   private readonly chat: ChatMessage[] = [];
   readonly things: CourtyardThings;
   readonly animals: AnimalSim;
+  readonly tea: TeaHouse;
 
   constructor(
     readonly id: string,
@@ -87,6 +102,7 @@ export class Room {
     this.things = new CourtyardThings(now, random);
     // Cats nap on the same seats people sit on.
     this.animals = new AnimalSim(now, random, this.things.seats);
+    this.tea = new TeaHouse(now);
   }
 
   get online(): PlayerView[] {
@@ -107,6 +123,7 @@ export class Room {
       speed: 0,
       seat: seated?.seat ?? null,
       holding: previous?.view.holding ?? null,
+      cup: previous?.view.cup ?? null,
     });
     if (previous) this.clients.delete(id);
     this.clients.set(id, client);
@@ -121,6 +138,7 @@ export class Room {
         animals: this.animals.all(),
         sticks: this.animals.stickViews(),
         feeds: this.animals.feedViews(),
+        teapots: this.tea.state(),
       },
     });
     this.broadcast({ t: previous ? 'update' : 'join', player: client.view }, id);
@@ -132,6 +150,8 @@ export class Room {
     if (this.clients.get(id) !== client) return;
     this.clients.delete(id);
     this.things.leaveSeat(id);
+    // A drink is just set down; a stick or cat is dropped where they stood.
+    if (isDrink(client.view.holding)) putDown(client.view);
     if (client.view.holding) {
       this.animals.dropAll(client.view);
       this.broadcast({ t: 'sticks', sticks: this.animals.stickViews() });
@@ -211,7 +231,9 @@ export class Room {
     const v = client.view;
     const fail = (code: ActionError) => this.send(client, { t: 'error', code });
 
+    if (v.seat && action !== 'sit' && !FROM_SEAT.has(action)) return;
     if (ANIMAL_ACTIONS.has(action)) return this.onAnimalAct(client, id, action, fail);
+    if (TEA_ACTIONS.has(action)) return this.onTeaAct(client, id, action, fail);
 
     if (action === 'pickApple') {
       const apple = this.things.apples.get(id);
@@ -262,9 +284,6 @@ export class Room {
     fail: (code: ActionError) => void,
   ) {
     const v = client.view;
-    // From a seat you can still pet the dog, put the cat down or scatter seed.
-    const fromSeat = ['petDog', 'putCat', 'throwSeeds', 'throwFishFood'];
-    if (v.seat && !fromSeat.includes(action)) return;
     const sim = this.animals;
     const target = sim.thing(id);
     const sticks = (thrown?: { id: string; from: { x: number; z: number } }) =>
@@ -359,6 +378,60 @@ export class Room {
     }
   }
 
+  /** The tea house: brew, pour, drink, put down. */
+  private onTeaAct(
+    client: Client,
+    id: string,
+    action: Extract<ClientMessage, { t: 'act' }>['action'],
+    fail: (code: ActionError) => void,
+  ) {
+    const v = client.view;
+    const tea = this.tea;
+    // What you hold needs no reach check; the stove, bar and table do.
+    if (action === 'drink' || action === 'dropCup') {
+      if (!isDrink(v.holding)) return fail('GONE');
+      if (action === 'dropCup') putDown(v);
+      else {
+        const err = tea.drink(v);
+        if (err) return fail(err);
+        // In front of them: the sip plays without turning.
+        const ahead = { x: v.x + Math.sin(v.facing), z: v.z + Math.cos(v.facing) };
+        this.emote(client, 'drink', { id: 'cup', kind: 'teatable', ...ahead, r: 0 });
+      }
+      this.broadcast({ t: 'update', player: v });
+      return;
+    }
+    const thing = interactableById(id);
+    const wanted = { brewTea: 'teastove', brewCoffee: 'coffeebar', pourTea: 'teatable' } as const;
+    if (!thing || thing.kind !== wanted[action as keyof typeof wanted]) return;
+    if (!inReach(v, thing, REACH_SLACK)) return fail('TOO_FAR');
+
+    switch (action) {
+      case 'brewTea': {
+        const brewed = tea.brewTea(v);
+        if (typeof brewed === 'string') return fail(brewed);
+        this.emote(client, 'brewTea', thing);
+        this.broadcast({ t: 'teapot', table: brewed.table, pot: brewed.pot });
+        return;
+      }
+      case 'pourTea': {
+        const left = tea.pourTea(v, id);
+        if (typeof left === 'string') return fail(left);
+        this.emote(client, 'pourTea', thing);
+        this.broadcast({ t: 'update', player: v });
+        this.broadcast({ t: 'teapot', table: id, pot: left });
+        return;
+      }
+      case 'brewCoffee': {
+        const err = tea.brewCoffee(v);
+        if (err) return fail(err);
+        this.emote(client, 'brewCoffee', thing);
+        this.broadcast({ t: 'update', player: v });
+        return;
+      }
+    }
+  }
+
   private emote(
     client: Client,
     action: Emote['action'],
@@ -366,7 +439,8 @@ export class Room {
     apple?: Emote['apple'],
   ) {
     const v = client.view;
-    v.facing = round(Math.atan2(target.x - v.x, target.z - v.z));
+    // Seated people stay facing the way the bench lets them.
+    if (!v.seat) v.facing = round(Math.atan2(target.x - v.x, target.z - v.z));
     v.speed = 0;
     const msg: Emote = { t: 'emote', id: v.id, action, target: target.id, facing: v.facing };
     if (apple) msg.apple = apple;
@@ -448,6 +522,7 @@ export class Room {
     if (sticks) this.broadcast({ t: 'sticks', sticks: this.animals.stickViews() });
     if (feeds) this.broadcast({ t: 'feeds', feeds: this.animals.feedViews() });
     for (const player of players) this.broadcast({ t: 'update', player });
+    for (const table of this.tea.clearCold()) this.broadcast({ t: 'teapot', table, pot: null });
   }
 
   flushMoves() {
