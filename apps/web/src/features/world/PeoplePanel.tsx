@@ -4,16 +4,23 @@ import {
   HAIR_COLORS,
   OUTFIT_COLORS,
   SKIN_TONES,
+  type StatusView,
 } from '@playground/shared';
 import { Glass } from '../../components/ui';
 import { useT } from '../../i18n';
+import type { MessageKey } from '../../i18n/messages';
+import { useSession } from '../../stores/session';
 import { goTo, player } from './input';
 import { remotes, usePresence } from './presence';
+import { minutesLeft, STATUS_EMOJI, useTick } from './StatusPanel';
 
 /** Who is in the courtyard. Click someone to walk over to them. */
 export function PeoplePanel({ selfName, selfLook }: { selfName: string; selfLook: Character }) {
   const t = useT();
   const players = usePresence((s) => s.players);
+  const selfStatus = useSession((s) => s.user?.status);
+  const selfAway = usePresence((s) => s.selfAway);
+  useTick();
   const others = Object.values(players).sort((a, b) => a.name.localeCompare(b.name));
 
   const walkTo = (id: string) => {
@@ -34,8 +41,13 @@ export function PeoplePanel({ selfName, selfLook }: { selfName: string; selfLook
       <ul className="flex-1 overflow-y-auto p-2 text-sm">
         <li className="flex items-center gap-3 rounded-2xl px-2 py-1.5">
           <Avatar look={selfLook} />
-          <span className="min-w-0 flex-1 truncate font-medium">{selfName}</span>
-          <span className="text-muted-dark text-xs">{t('people.you')}</span>
+          <span className="min-w-0 flex-1">
+            <span className="block truncate font-medium">
+              {selfName}{' '}
+              <span className="font-normal text-muted-dark text-xs">({t('people.you')})</span>
+            </span>
+            <StatusLine status={selfStatus} away={selfAway} />
+          </span>
         </li>
         {others.map((p) => (
           <li key={p.id}>
@@ -46,8 +58,10 @@ export function PeoplePanel({ selfName, selfLook }: { selfName: string; selfLook
               className="flex w-full items-center gap-3 rounded-2xl px-2 py-1.5 text-left transition hover:bg-ink/5"
             >
               <Avatar look={p.character ?? DEFAULT_CHARACTER} />
-              <span className="min-w-0 flex-1 truncate font-medium">{p.name}</span>
-              <span className="size-2 rounded-full bg-moss" aria-hidden />
+              <span className="min-w-0 flex-1">
+                <span className="block truncate font-medium">{p.name}</span>
+                <StatusLine status={p.status} away={p.away} />
+              </span>
             </button>
           </li>
         ))}
@@ -56,6 +70,24 @@ export function PeoplePanel({ selfName, selfLook }: { selfName: string; selfLook
         <p className="px-4 pb-3 text-muted-dark text-sm">{t('people.alone')}</p>
       )}
     </Glass>
+  );
+}
+
+/** "🎧 Focusing · Review PR · 23 min left", or "💤 Away". */
+function StatusLine({ status, away }: { status?: StatusView; away?: boolean }) {
+  const t = useT();
+  if (!status) return null;
+  const left = minutesLeft(status);
+  const parts = [
+    away ? t('status.away') : t(`status.${status.kind}` as MessageKey),
+    status.note,
+    left !== null ? t('status.left', { n: String(left) }) : null,
+  ].filter(Boolean);
+  return (
+    <span className={`block truncate text-xs ${away ? 'text-muted-dark/70' : 'text-muted-dark'}`}>
+      <span aria-hidden>{away ? STATUS_EMOJI.away : STATUS_EMOJI[status.kind]}</span>{' '}
+      {parts.join(' · ')}
+    </span>
   );
 }
 

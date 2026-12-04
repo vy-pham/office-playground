@@ -4,6 +4,7 @@ import { Suspense, useEffect, useState } from 'react';
 import { CharacterEditor } from '../character/lazy';
 import { Animals } from './Animals';
 import { Apples, FallingLeaves } from './Apples';
+import { bindAway } from './away';
 import { CameraRig } from './CameraRig';
 import { Courtyard } from './Courtyard';
 import { DestinationMarker } from './DestinationMarker';
@@ -32,6 +33,7 @@ export default function World({
   const [editing, setEditing] = useState(false);
 
   useEffect(() => bindKeyboard(), []);
+  useEffect(() => bindAway(), []);
   useEffect(() => connectPresence(room), [room]);
   useEffect(() => {
     input.enabled = !editing;

@@ -1,14 +1,18 @@
-import { type Character, CharacterSchema, type UserView } from '@playground/shared';
+import { type Character, CharacterSchema, currentStatus, type UserView } from '@playground/shared';
 import { eq } from 'drizzle-orm';
 import type { Db } from '../../db/client';
 import { characters, type User, users } from '../../db/schema';
 
-export const toUserView = (u: User, character: Character | null): UserView => ({
+export const toUserView = (u: User, character: Character | null, now: Date): UserView => ({
   id: u.id,
   email: u.email,
   displayName: u.displayName,
   locale: u.locale,
   character,
+  status: currentStatus(
+    { kind: u.status, note: u.statusNote, until: u.statusUntil?.toISOString() ?? null },
+    now,
+  ),
   createdAt: u.createdAt.toISOString(),
 });
 
@@ -21,11 +25,15 @@ function readCharacter(appearance: unknown): Character | null {
   return parsed.success ? parsed.data : null;
 }
 
-export async function loadUserView(db: Db, userId: string): Promise<UserView | null> {
+export async function loadUserView(
+  db: Db,
+  userId: string,
+  now: Date = new Date(),
+): Promise<UserView | null> {
   const [row] = await db
     .select({ user: users, appearance: characters.appearance })
     .from(users)
     .leftJoin(characters, eq(characters.userId, users.id))
     .where(eq(users.id, userId));
-  return row ? toUserView(row.user, readCharacter(row.appearance)) : null;
+  return row ? toUserView(row.user, readCharacter(row.appearance), now) : null;
 }

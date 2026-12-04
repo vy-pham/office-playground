@@ -71,8 +71,9 @@ export function createApp({
   // The hub asks the rooms service who may enter; the service asks the hub who is online.
   let rooms: RoomsService | null = null;
   const realtime = new RealtimeHub({
+    clock,
     tokens,
-    loadUser: (id) => loadUserView(db, id),
+    loadUser: (id) => loadUserView(db, id, clock()),
     canEnter: async (userId, roomId) => (rooms ? rooms.canEnter(userId, roomId) : 'missing'),
   });
   rooms = new RoomsService({

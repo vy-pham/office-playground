@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import type { Character } from './character';
+import type { StatusView } from './status';
 
 /** Keep in sync with the regex in VerifyCodeBodySchema. */
 export const LOGIN_CODE_LENGTH = 6;
@@ -59,6 +60,7 @@ export interface UserView {
   locale: Locale;
   /** null until the user creates their character. */
   character: Character | null;
+  status: StatusView;
   createdAt: string;
 }
 

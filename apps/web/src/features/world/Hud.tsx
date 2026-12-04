@@ -21,6 +21,7 @@ import { useWorldUi } from './input';
 import { Joystick } from './Joystick';
 import { PeoplePanel } from './PeoplePanel';
 import { reclaimPresence, setChatOpen, usePresence } from './presence';
+import { STATUS_EMOJI, StatusChip, StatusPanel } from './StatusPanel';
 import { timeIsOverridden, WORLD_LOCATION, worldNow } from './sky/worldTime';
 
 const coarsePointer = () =>
@@ -45,6 +46,8 @@ export function Hud({
   const unread = usePresence((s) => s.unread);
   const peopleCount = usePresence((s) => Object.keys(s.players).length + 1);
   const [peopleOpen, setPeopleOpen] = useState(false);
+  const [statusOpen, setStatusOpen] = useState(false);
+  const myStatus = user.status.kind;
   const roomsUi = useRoomsUi((s) => s.open);
   useChatHotkey();
   const area = room === MAIN_ROOM ? t('world.area.courtyard') : t('rooms.named', { id: room });
@@ -110,6 +113,7 @@ export function Hud({
 
       <div className="flex flex-col items-center gap-3">
         <ConnectionNotice />
+        <StatusChip />
         <Toast />
         <ActionPrompt />
         {nearGate && nearGate !== 'main' && (
@@ -117,6 +121,7 @@ export function Hud({
             {t('world.gatePrompt', { name: t(`world.gate.${nearGate}` as MessageKey) })}
           </Glass>
         )}
+        {statusOpen && <StatusPanel onClose={() => setStatusOpen(false)} />}
         {(chatOpen || peopleOpen) && (
           <div className="flex w-full flex-col items-stretch gap-3 sm:flex-row sm:items-end sm:justify-between">
             <div>{chatOpen && <ChatPanel />}</div>
@@ -141,6 +146,12 @@ export function Hud({
               count={peopleCount}
               onClick={() => setPeopleOpen((v) => !v)}
               icon={<PeopleIcon />}
+            />
+            <ToolButton
+              label={t('toolbar.status')}
+              active={statusOpen}
+              onClick={() => setStatusOpen((v) => !v)}
+              icon={<span className="text-base leading-none">{STATUS_EMOJI[myStatus]}</span>}
             />
             <ToolButton
               label={t('toolbar.character')}

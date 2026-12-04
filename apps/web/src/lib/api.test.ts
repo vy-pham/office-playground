@@ -23,6 +23,7 @@ const auth = (n: number, ttlMs = 15 * 60_000): AuthResponse => ({
     displayName: 'A',
     locale: 'vi',
     character: null,
+    status: { kind: 'working', note: null, until: null },
     createdAt: '',
   },
 });

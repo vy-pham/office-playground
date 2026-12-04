@@ -1,4 +1,8 @@
-import { SaveCharacterBodySchema, UpdateMeBodySchema } from '@playground/shared';
+import {
+  SaveCharacterBodySchema,
+  SetStatusBodySchema,
+  UpdateMeBodySchema,
+} from '@playground/shared';
 import { eq } from 'drizzle-orm';
 import { type Request, type RequestHandler, Router } from 'express';
 import type { Db } from '../../db/client';
@@ -18,7 +22,7 @@ export function usersRoutes(
   const router = Router();
 
   const me = async (req: Request) => {
-    const view = await loadUserView(db, req.userId ?? '');
+    const view = await loadUserView(db, req.userId ?? '', clock());
     if (!view) throw new AppError('UNAUTHORIZED', 'User no longer exists');
     return view;
   };
@@ -36,6 +40,23 @@ export function usersRoutes(
     const view = await me(req);
     if (patch.displayName !== undefined) onChange(view.id);
     res.json(view);
+  });
+
+  /** What you are up to; with `minutes` it ends by itself (back to "working"). */
+  router.put('/me/status', auth, async (req, res) => {
+    const body = parse(SetStatusBodySchema, req.body);
+    const userId = (await me(req)).id;
+    const timed = body.kind !== 'working' && body.minutes;
+    await db
+      .update(users)
+      .set({
+        status: body.kind,
+        statusNote: body.note,
+        statusUntil: timed ? new Date(clock().getTime() + (body.minutes ?? 0) * 60_000) : null,
+      })
+      .where(eq(users.id, userId));
+    onChange(userId);
+    res.json(await me(req));
   });
 
   router.put('/me/character', auth, async (req, res) => {

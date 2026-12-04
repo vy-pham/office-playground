@@ -15,7 +15,7 @@ import {
 } from '@playground/shared';
 import { create } from 'zustand';
 import { API_URL } from '../../lib/config';
-import { api } from '../../stores/session';
+import { api, useSession } from '../../stores/session';
 import { ACTION_POSE, type EmoteKind } from '../character/poses';
 import { nowSeconds, shakeTree } from './fx';
 import { player } from './input';
@@ -67,6 +67,8 @@ interface PresenceState {
   catSeats: Record<string, string>;
   /** Birdseed on the ground. */
   feeds: FeedView[];
+  /** We are shown as away (tab hidden or idle). */
+  selfAway: boolean;
 }
 
 export type ToastKey =
@@ -82,7 +84,8 @@ export type ToastKey =
   | 'seeds'
   | 'scattered'
   | 'fishFood'
-  | 'fishFed';
+  | 'fishFed'
+  | 'focusDone';
 
 export interface AppleState extends AppleView {
   /** When it started falling (s); 0 = already on the ground when we arrived. */
@@ -124,6 +127,7 @@ export const usePresence = create<PresenceState>(() => ({
   sticks: [],
   catSeats: {},
   feeds: [],
+  selfAway: false,
 }));
 
 /** When each patch of seed was scattered (s), so it can fade in. */
@@ -311,6 +315,10 @@ function handle(msg: ServerMessage) {
       for (const [id, lit] of Object.entries(msg.world.lanterns)) lanterns.set(id, lit);
       apples.clear();
       for (const a of msg.world.apples) apples.set(a.id, { ...a, fellAt: 0 });
+      if (usePresence.getState().selfAway) {
+        // Still away after a reconnect: say so once we are in.
+        queueMicrotask(() => socket?.send(JSON.stringify({ t: 'away', away: true })));
+      }
       usePresence.setState({
         status: 'online',
         selfId: you.id,
@@ -333,6 +341,14 @@ function handle(msg: ServerMessage) {
           player.teleport = { x: p.x, z: p.z, facing: p.facing };
         }
         player.holding = p.holding;
+        // Our status as the server sees it (a timer may have run out).
+        const user = useSession.getState().user;
+        if (user && JSON.stringify(user.status) !== JSON.stringify(p.status)) {
+          if (user.status.kind === 'focus' && user.status.until && p.status.kind === 'working') {
+            toast('focusDone');
+          }
+          useSession.getState().setUser({ ...user, status: p.status });
+        }
         return;
       }
       const r = remotes.get(p.id);
@@ -412,9 +428,11 @@ function handle(msg: ServerMessage) {
     }
     case 'chat': {
       const m = msg.message;
+      // Focusing: messages still arrive, but no unread badge nags you.
+      const focusing = useSession.getState().user?.status.kind === 'focus';
       usePresence.setState((s) => ({
         chat: [...s.chat.slice(-(CHAT_HISTORY - 1)), m],
-        unread: s.chatOpen || m.from === s.selfId ? s.unread : s.unread + 1,
+        unread: s.chatOpen || m.from === s.selfId || focusing ? s.unread : s.unread + 1,
       }));
       showBubble(m);
       return;
@@ -472,6 +490,13 @@ function toast(key: ToastKey) {
 const online = () =>
   socket?.readyState === WebSocket.OPEN && usePresence.getState().status === 'online';
 
+/** Tab hidden or idle: tell the room (sent again after a reconnect). */
+export function setAway(away: boolean) {
+  if (usePresence.getState().selfAway === away) return;
+  usePresence.setState({ selfAway: away });
+  if (online()) socket?.send(JSON.stringify({ t: 'away', away }));
+}
+
 /** Use something (the server checks range and answers for everyone). */
 export function act(id: string, action: ActionId) {
   if (!online()) return;
@@ -521,6 +546,7 @@ if (import.meta.env.DEV) {
     sticks,
     ...w.__playground,
     presence: usePresence,
+    setAway,
     remotes,
     say,
     act,

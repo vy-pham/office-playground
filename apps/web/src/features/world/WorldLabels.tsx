@@ -1,8 +1,10 @@
-import { COURTYARD_PROPS, GATE_INFO } from '@playground/shared';
+import { COURTYARD_PROPS, GATE_INFO, type StatusView } from '@playground/shared';
 import { useT } from '../../i18n';
 import type { MessageKey } from '../../i18n/messages';
+import { useSession } from '../../stores/session';
 import { WorldLabel } from './labels';
 import { type Bubble, usePresence } from './presence';
+import { STATUS_EMOJI } from './StatusPanel';
 
 const GATES = COURTYARD_PROPS.flatMap((p) => (p.kind === 'gate' && p.id !== 'main' ? [p] : []));
 
@@ -12,6 +14,8 @@ export function WorldLabels({ selfName }: { selfName: string }) {
   const players = usePresence((s) => s.players);
   const bubbles = usePresence((s) => s.bubbles);
   const selfId = usePresence((s) => s.selfId);
+  const selfAway = usePresence((s) => s.selfAway);
+  const selfStatus = useSession((s) => s.user?.status);
   return (
     <div className="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden>
       {GATES.map((g) => (
@@ -26,18 +30,42 @@ export function WorldLabels({ selfName }: { selfName: string }) {
       ))}
       {Object.values(players).map((p) => (
         <WorldLabel key={p.id} id={`p:${p.id}`}>
-          <NameTag name={p.name} bubble={bubbles[p.id]} />
+          <NameTag name={p.name} bubble={bubbles[p.id]} status={p.status} away={p.away} />
         </WorldLabel>
       ))}
       {/* Last, so your own tag is drawn over anyone standing behind you. */}
       <WorldLabel id="self">
-        <NameTag name={selfName} bubble={selfId ? bubbles[selfId] : undefined} self />
+        <NameTag
+          name={selfName}
+          bubble={selfId ? bubbles[selfId] : undefined}
+          status={selfStatus}
+          away={selfAway}
+          self
+        />
       </WorldLabel>
     </div>
   );
 }
 
-function NameTag({ name, bubble, self }: { name: string; bubble?: Bubble; self?: boolean }) {
+function NameTag({
+  name,
+  bubble,
+  self,
+  status,
+  away,
+}: {
+  name: string;
+  bubble?: Bubble;
+  self?: boolean;
+  status?: StatusView;
+  away?: boolean;
+}) {
+  // Away wins; "working" is the normal state and needs no badge.
+  const badge = away
+    ? STATUS_EMOJI.away
+    : status && status.kind !== 'working'
+      ? STATUS_EMOJI[status.kind]
+      : null;
   return (
     <div className="mb-1 flex flex-col items-center">
       {bubble && (
@@ -50,12 +78,11 @@ function NameTag({ name, bubble, self }: { name: string; bubble?: Bubble; self?:
         </div>
       )}
       <div
-        className={
-          self
-            ? 'whitespace-nowrap rounded-full bg-ink px-3 py-1 font-semibold text-cream text-sm shadow'
-            : 'whitespace-nowrap rounded-full bg-paper/90 px-3 py-1 font-semibold text-ink text-sm shadow'
-        }
+        className={`flex items-center gap-1.5 whitespace-nowrap rounded-full px-3 py-1 font-semibold text-sm shadow ${
+          self ? 'bg-ink text-cream' : 'bg-paper/90 text-ink'
+        } ${away ? 'opacity-60' : ''}`}
       >
+        {badge && <span className="-ml-0.5 text-xs">{badge}</span>}
         {name}
       </div>
     </div>

@@ -190,6 +190,12 @@ export class Room {
         return this.onAct(client, msg.id, msg.action, now);
       case 'stand':
         return this.onStand(client, now);
+      case 'away':
+        if (client.view.away !== msg.away) {
+          client.view.away = msg.away;
+          this.broadcast({ t: 'update', player: client.view });
+        }
+        return;
     }
   }
 

@@ -24,6 +24,12 @@ export const users = pgTable('users', {
     .default('vi'),
   createdAt: timestamptz('created_at').notNull().defaultNow(),
   lastLoginAt: timestamptz('last_login_at'),
+  /** Working / focus / meeting / break, with an optional note and end time. */
+  status: text('status', { enum: ['working', 'focus', 'meeting', 'break'] })
+    .notNull()
+    .default('working'),
+  statusNote: text('status_note'),
+  statusUntil: timestamptz('status_until'),
 });
 
 /** The one pending login code per email. Only a keyed hash of the code is stored. */

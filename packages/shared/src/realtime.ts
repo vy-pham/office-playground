@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import type { Character } from './character';
+import type { StatusView } from './status';
 import type { AnimalTuple, FeedView, StickView } from './world/animals';
 import { ACTION_IDS, type ActionId, type AppleView } from './world/interactions';
 
@@ -61,6 +62,8 @@ export const ClientMessageSchema = z.discriminatedUnion('t', [
   }),
   /** Get up from a seat. */
   z.object({ t: z.literal('stand') }),
+  /** The tab was hidden or idle for a while (or is back). */
+  z.object({ t: z.literal('away'), away: z.boolean() }),
 ]);
 export type ClientMessage = z.infer<typeof ClientMessageSchema>;
 
@@ -77,6 +80,9 @@ export interface PlayerView {
   seat: string | null;
   /** A stick or cat in their hands. */
   holding: string | null;
+  status: StatusView;
+  /** Tab hidden or idle for a while. */
+  away: boolean;
 }
 
 export interface ChatMessage {

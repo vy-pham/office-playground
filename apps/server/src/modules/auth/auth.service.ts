@@ -187,7 +187,7 @@ export class AuthService {
       expiresAt: new Date(this.deps.clock().getTime() + REFRESH_TTL_MS),
       userAgent: userAgent?.slice(0, 200) ?? null,
     });
-    const view = await loadUserView(this.deps.db, user.id);
+    const view = await loadUserView(this.deps.db, user.id, this.deps.clock());
     if (!view) throw new AppError('UNAUTHORIZED', 'User no longer exists');
     return {
       accessToken: access.token,

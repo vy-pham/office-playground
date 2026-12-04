@@ -36,6 +36,8 @@ const person = (id: string, x: number, z: number, facing = 0): PlayerView => ({
   speed: 0,
   seat: null,
   holding: null,
+  status: { kind: 'working', note: null, until: null },
+  away: false,
 });
 
 /** Runs the simulation for `seconds` of game time, ten ticks a second. */

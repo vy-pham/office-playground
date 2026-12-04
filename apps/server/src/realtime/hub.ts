@@ -3,6 +3,7 @@ import {
   CLOSE_CODES,
   type ClientMessage,
   ClientMessageSchema,
+  currentStatus,
   MAIN_ROOM,
   MOVE_INTERVAL_MS,
   type PlayerView,
@@ -26,6 +27,8 @@ export interface RealtimeDeps {
   canEnter: (userId: string, roomId: string) => Promise<'ok' | 'forbidden' | 'missing'>;
   now?: () => number;
   random?: () => number;
+  /** The app clock, for timed statuses (tests move it by hand). */
+  clock?: () => Date;
 }
 
 /**
@@ -54,6 +57,7 @@ export class RealtimeHub {
         for (const room of this.rooms.values()) room.tick();
       }, MOVE_INTERVAL_MS),
       setInterval(() => this.heartbeat(), HEARTBEAT_MS),
+      setInterval(() => this.expireStatuses(), 5_000),
     );
   }
 
@@ -101,7 +105,20 @@ export class RealtimeHub {
     if (!user || this.clients.get(userId) !== client) return;
     client.view.name = user.displayName ?? '';
     client.view.character = user.character;
+    client.view.status = user.status;
     client.room.updated(client);
+  }
+
+  /** Timed statuses that ran out go back to "working" for everyone to see. */
+  expireStatuses() {
+    const now = this.deps.clock?.() ?? new Date(this.now());
+    for (const c of this.clients.values()) {
+      const next = currentStatus(c.view.status, now);
+      if (next !== c.view.status) {
+        c.view.status = next;
+        c.room.updated(c);
+      }
+    }
   }
 
   // ── Connection lifecycle ─────────────────────────────────────────────────────
@@ -188,6 +205,8 @@ export class RealtimeHub {
         speed: 0,
         seat: null,
         holding: null,
+        status: user.status,
+        away: false,
       },
       dirty: false,
       lastMoveAt: now,
