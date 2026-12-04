@@ -22,10 +22,14 @@ import { CatchCard, FishingPanel } from './FishingPanel';
 import { toggleFishing, useFishingUi } from './fishingUi';
 import { useWorldUi } from './input';
 import { Joystick } from './Joystick';
+import { Minimap } from './Minimap';
 import { PeoplePanel } from './PeoplePanel';
 import { reclaimPresence, setChatOpen, usePresence } from './presence';
 import { STATUS_EMOJI, StatusChip, StatusPanel } from './StatusPanel';
 import { timeIsOverridden, WORLD_LOCATION, worldNow } from './sky/worldTime';
+import { bindSound, toggleMute, useSound } from './sound';
+import { FortuneCard, UtilityPanel, useNotesSync, useUtilHotkeys } from './UtilityPanels';
+import { toggleMap, toggleUtil, useUtilUi } from './utilUi';
 
 const coarsePointer = () =>
   typeof window !== 'undefined' && window.matchMedia('(pointer: coarse)').matches;
@@ -53,7 +57,13 @@ export function Hud({
   const myStatus = user.status.kind;
   const roomsUi = useRoomsUi((s) => s.open);
   const fishingOpen = useFishingUi((s) => s.open);
+  const mapOpen = useUtilUi((s) => s.map);
+  const helpOpen = useUtilUi((s) => s.panel === 'help');
+  const muted = useSound((s) => s.muted);
   useChatHotkey();
+  useUtilHotkeys();
+  useNotesSync(room);
+  useEffect(() => bindSound(), []);
   const area = room === MAIN_ROOM ? t('world.area.courtyard') : t('rooms.named', { id: room });
 
   useEffect(() => {
@@ -112,6 +122,7 @@ export function Hud({
           </Glass>
           {roomsUi === 'rooms' && <RoomsPanel />}
           {roomsUi === 'share' && room !== MAIN_ROOM && <SharePanel room={room} />}
+          {!roomsUi && <Minimap />}
         </div>
       </div>
 
@@ -119,6 +130,7 @@ export function Hud({
         <ConnectionNotice />
         {!statusOpen && <StatusChip />}
         <CatchCard />
+        <FortuneCard />
         <Toast />
         <ActionPrompt />
         {nearGate && nearGate !== 'main' && !GATE_INFO[nearGate].open && (
@@ -128,6 +140,7 @@ export function Hud({
         )}
         {statusOpen && <StatusPanel onClose={() => setStatusOpen(false)} />}
         <FishingPanel />
+        <UtilityPanel room={room} selfName={user.displayName ?? ''} />
         {(chatOpen || peopleOpen) && (
           <div className="flex w-full flex-col items-stretch gap-3 sm:flex-row sm:items-end sm:justify-between">
             <div>{chatOpen && <ChatPanel />}</div>
@@ -170,6 +183,28 @@ export function Hud({
               onClick={onEditCharacter}
               icon={<CharacterIcon />}
             />
+            <span className="mx-0.5 h-6 w-px bg-ink/10" />
+            <ToolButton
+              label={`${t('toolbar.map')} (M)`}
+              active={mapOpen}
+              onClick={toggleMap}
+              icon={<MapIcon />}
+              compact
+            />
+            <ToolButton
+              label={t(muted ? 'toolbar.unmute' : 'toolbar.mute')}
+              active={muted}
+              onClick={toggleMute}
+              icon={muted ? <MutedIcon /> : <SoundIcon />}
+              compact
+            />
+            <ToolButton
+              label={`${t('toolbar.help')} (?)`}
+              active={helpOpen}
+              onClick={() => toggleUtil('help')}
+              icon={<span className="w-5 text-center font-bold text-base leading-none">?</span>}
+              compact
+            />
           </Glass>
           <div className="flex flex-1 justify-end">
             {!touch && (
@@ -191,6 +226,7 @@ function ToolButton({
   active,
   badge,
   count,
+  compact,
 }: {
   label: string;
   icon: ReactNode;
@@ -198,6 +234,8 @@ function ToolButton({
   active?: boolean;
   badge?: number;
   count?: number;
+  /** Icon only (the label is the tooltip). */
+  compact?: boolean;
 }) {
   return (
     <button
@@ -206,12 +244,12 @@ function ToolButton({
       aria-pressed={active}
       title={label}
       aria-label={label}
-      className={`relative flex h-11 items-center gap-2 rounded-full px-3.5 font-semibold text-sm transition sm:px-4 ${
-        active ? 'bg-ink text-cream' : 'text-ink hover:bg-ink/5'
-      }`}
+      className={`relative flex h-11 items-center gap-2 rounded-full font-semibold text-sm transition ${
+        compact ? 'px-3' : 'px-3.5 sm:px-4'
+      } ${active ? 'bg-ink text-cream' : 'text-ink hover:bg-ink/5'}`}
     >
       {icon}
-      <span className="hidden whitespace-nowrap md:inline">{label}</span>
+      {!compact && <span className="hidden whitespace-nowrap md:inline">{label}</span>}
       {count !== undefined && (
         <span
           className={`rounded-full px-1.5 text-xs tabular-nums ${active ? 'bg-cream/20' : 'bg-ink/10'}`}
@@ -374,6 +412,32 @@ function PeopleIcon() {
       <circle cx="9" cy="8" r="3.5" />
       <path d="M2.5 20a6.5 6.5 0 0 1 13 0" />
       <path d="M16 4.6a3.5 3.5 0 0 1 0 6.8M18.5 14a6.5 6.5 0 0 1 3 6" />
+    </svg>
+  );
+}
+
+function MapIcon() {
+  return (
+    <svg aria-hidden {...ICON}>
+      <path d="M9 4 3 6.5v13.5l6-2.5 6 2.5 6-2.5V4l-6 2.5L9 4ZM9 4v13.5M15 6.5V20" />
+    </svg>
+  );
+}
+
+function SoundIcon() {
+  return (
+    <svg aria-hidden {...ICON}>
+      <path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z" />
+      <path d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11" />
+    </svg>
+  );
+}
+
+function MutedIcon() {
+  return (
+    <svg aria-hidden {...ICON}>
+      <path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z" />
+      <path d="m16 9.5 5 5M21 9.5l-5 5" />
     </svg>
   );
 }

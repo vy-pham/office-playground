@@ -53,6 +53,8 @@ export type Prop =
   /** The anglers' board: the leaderboard. */
   | { kind: 'fishboard'; x: number; z: number }
   | { kind: 'reeds'; x: number; z: number }
+  /** An incense altar with a cylinder of fortune sticks (xin quẻ). */
+  | { kind: 'altar'; x: number; z: number }
   | { kind: 'pond'; x: number; z: number; w: number; d: number }
   | { kind: 'wall'; minX: number; maxX: number; z: number };
 
@@ -189,6 +191,7 @@ const FIXTURES: Prop[] = [
   { kind: 'wall', minX: 2.6, maxX: 23, z: 19.5 },
   { kind: 'board', x: -6.5, z: 7 },
   { kind: 'clock', x: 6.5, z: 7.5 },
+  { kind: 'altar', x: 6.6, z: -10.2 },
   { kind: 'nest', x: -6.2, z: 12.2 },
   { kind: 'fishfood', x: 1.6, z: 0.25 },
   { kind: 'bench', x: -3.5, z: 1.4, rot: 0 },
@@ -344,6 +347,10 @@ function footprint(p: Prop): Obstacle[] {
     case 'fishingspot':
     case 'reeds':
       return [];
+    case 'altar':
+      return [
+        { kind: 'box', minX: p.x - 0.45, maxX: p.x + 0.45, minZ: p.z - 0.3, maxZ: p.z + 0.3 },
+      ];
     case 'teatable':
       return [{ kind: 'box', minX: p.x - 0.9, maxX: p.x + 0.9, minZ: p.z - 0.4, maxZ: p.z + 0.4 }];
     case 'teastove':
@@ -381,6 +388,9 @@ function footprint(p: Prop): Obstacle[] {
       return [{ kind: 'box', minX: p.minX, maxX: p.maxX, minZ: p.z - 0.35, maxZ: p.z + 0.35 }];
   }
 }
+
+/** What the props take up on the ground (for the minimap). */
+export const PROP_OBSTACLES: Obstacle[] = COURTYARD_PROPS.flatMap(footprint);
 
 export const COURTYARD: CollisionWorld = {
   bounds: BOUNDS,

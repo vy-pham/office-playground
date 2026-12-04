@@ -1,4 +1,5 @@
 import {
+  ALTARS,
   ANIMALS,
   type AuthResponse,
   approachPoint,
@@ -494,5 +495,54 @@ describe('the lotus lake', () => {
       .set('authorization', `Bearer ${ana.accessToken}`)
       .expect(200);
     expect(board.body.mostThisWeek[0]).toMatchObject({ name: 'Ana', count: 20 });
+  });
+});
+
+describe('utilities', () => {
+  const pause = (ms = 350) => new Promise((r) => setTimeout(r, ms));
+
+  it('draws the same fortune all day, and others see it', async () => {
+    const altar = ALTARS[0] as Interactable;
+    const a = await connect(ana, {
+      at: { x: altar.x, z: altar.z + 0.9, facing: Math.PI },
+      tz: 'Asia/Ho_Chi_Minh',
+    });
+    const me = (await a.next('welcome')).you;
+    expect(me.tz).toBe('Asia/Ho_Chi_Minh');
+    const b = await connect(binh, { tz: 'Not/AZone' });
+    expect((await b.next('welcome')).you.tz).toBeNull();
+    a.send({ t: 'act', id: altar.id, action: 'drawFortune' });
+    const first = await b.next('emote');
+    expect(first).toMatchObject({ id: me.id, action: 'drawFortune', fortune: { again: false } });
+    await pause();
+    a.send({ t: 'act', id: altar.id, action: 'drawFortune' });
+    const second = await b.next('emote');
+    expect(second.fortune).toEqual({ index: first.fortune?.index, again: true });
+    // Too far from the altar.
+    await pause();
+    b.send({ t: 'act', id: altar.id, action: 'drawFortune' });
+    expect((await b.next('error')).code).toBe('TOO_FAR');
+  });
+
+  it('pins notes on the board: everyone is told, only the author takes them down', async () => {
+    const auth = (r: request.Test, who: AuthResponse) =>
+      r.set('authorization', `Bearer ${who.accessToken}`);
+    const b = await connect(binh);
+    await b.next('welcome');
+    const pinned = await auth(request(t.app).post('/rooms/main/notes'), ana)
+      .send({ text: '  Họp 3h chiều  ', color: 2 })
+      .expect(201);
+    expect(pinned.body.notes[0]).toMatchObject({ text: 'Họp 3h chiều', color: 2, mine: true });
+    await b.next('notes');
+    const id = pinned.body.notes[0].id as string;
+
+    await auth(request(t.app).post('/rooms/main/notes'), ana).send({ text: 'again' }).expect(429);
+    await auth(request(t.app).post('/rooms/main/notes'), binh).send({ text: '' }).expect(400);
+    const seen = await auth(request(t.app).get('/rooms/main/notes'), binh).expect(200);
+    expect(seen.body.notes).toMatchObject([{ authorName: 'Ana', mine: false }]);
+    await auth(request(t.app).delete(`/notes/${id}`), binh).expect(403);
+    await auth(request(t.app).delete(`/notes/${id}`), ana).expect(204);
+    await b.next('notes');
+    await auth(request(t.app).get('/rooms/nowhere/notes'), ana).expect(404);
   });
 });

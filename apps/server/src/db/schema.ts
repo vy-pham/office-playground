@@ -127,3 +127,19 @@ export const catches = pgTable(
 
 export type User = typeof users.$inferSelect;
 export type Room = typeof rooms.$inferSelect;
+
+/** Notes pinned on a room's notice board ("main" is the shared courtyard). */
+export const notes = pgTable(
+  'notes',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    roomId: text('room_id').notNull(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    text: text('text').notNull(),
+    color: integer('color').notNull().default(0),
+    createdAt: timestamptz('created_at').notNull().defaultNow(),
+  },
+  (t) => [index('notes_room_idx').on(t.roomId, t.createdAt)],
+);

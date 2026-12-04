@@ -12,6 +12,7 @@ import type { Group } from 'three';
 import { fx, nowSeconds, SHAKE_SECONDS } from '../fx';
 import { lanternGlow, lanternWindows } from '../sky/lanternGlow';
 import { worldNow } from '../sky/worldTime';
+import { useNotes } from '../utilUi';
 import { WORLD } from './palette';
 
 /** Low-poly material: flat shading gives the faceted look. */
@@ -241,7 +242,9 @@ export function Bench({ x, z, rot }: PropOf<'bench'>) {
 
 /** Bảng tin: a roofed notice board with pinned notes. */
 export function NoticeBoard({ x, z }: PropOf<'board'>) {
-  const notes = [
+  // The newest notes, pinned in these spots.
+  const pinned = useNotes((s) => s.notes);
+  const slots = [
     [-0.85, 1.75],
     [-0.35, 1.9],
     [0.2, 1.75],
@@ -266,16 +269,21 @@ export function NoticeBoard({ x, z }: PropOf<'board'>) {
         <boxGeometry args={[2.2, 1.1, 0.02]} />
         <Flat color={WORLD.cork} />
       </mesh>
-      {notes.map(([nx, ny], i) => (
-        <mesh
-          key={`${nx}-${ny}`}
-          position={[nx as number, ny as number, 0.08]}
-          rotation={[0, 0, ((i % 3) - 1) * 0.08]}
-        >
-          <boxGeometry args={[0.36, 0.34, 0.01]} />
-          <Flat color={WORLD.notes[i % WORLD.notes.length] as string} />
-        </mesh>
-      ))}
+      {pinned.slice(0, slots.length).map((note, i) => {
+        const [nx, ny] = slots[i] as [number, number];
+        return (
+          <group key={note.id} position={[nx, ny, 0.08]} rotation={[0, 0, ((i % 3) - 1) * 0.08]}>
+            <mesh>
+              <boxGeometry args={[0.36, 0.34, 0.01]} />
+              <Flat color={WORLD.notes[note.color % WORLD.notes.length] as string} />
+            </mesh>
+            <mesh position={[0, 0.13, 0.012]}>
+              <sphereGeometry args={[0.025, 6, 4]} />
+              <Flat color={WORLD.lacquer} />
+            </mesh>
+          </group>
+        );
+      })}
       <Roof width={3.1} depth={0.9} height={0.45} y={2.55} />
     </group>
   );
@@ -557,6 +565,101 @@ export function Wall({ minX, maxX, z }: PropOf<'wall'>) {
         <boxGeometry args={[width, 0.16, 0.56]} />
         <Flat color={WORLD.stoneDark} />
       </mesh>
+    </group>
+  );
+}
+
+/** The incense altar in front of the pavilion: a bowl of incense and a cup of fortune sticks. */
+export function Altar({ x, z }: PropOf<'altar'>) {
+  const smoke = useRef<Group>(null);
+  useFrame(() => {
+    const g = smoke.current;
+    if (!g) return;
+    const t = nowSeconds();
+    g.children.forEach((puff, i) => {
+      const k = (t * 0.35 + i / g.children.length) % 1;
+      puff.position.set(Math.sin(t * 0.8 + i * 2) * 0.05 * k, 0.15 + k * 0.9, 0);
+      puff.scale.setScalar(0.6 + k * 1.4);
+      const m = (puff as unknown as { material: { opacity: number } }).material;
+      m.opacity = 0.35 * (1 - k);
+    });
+  });
+  const sticks = [
+    [-0.03, 0.02, 0.06],
+    [0.025, -0.02, -0.05],
+    [0.0, 0.03, 0.0],
+    [-0.035, -0.025, 0.09],
+    [0.04, 0.01, -0.1],
+    [0.015, 0.035, 0.04],
+    [-0.015, -0.035, -0.04],
+  ];
+  return (
+    <group position={[x, 0, z]} userData={{ fadeable: true }}>
+      {/* Stone step and a lacquered table. */}
+      <mesh position={[0, 0.06, 0]} castShadow receiveShadow>
+        <boxGeometry args={[1.0, 0.12, 0.66]} />
+        <Flat color={WORLD.stone} />
+      </mesh>
+      <mesh position={[0, 0.45, 0]} castShadow>
+        <boxGeometry args={[0.78, 0.66, 0.46]} />
+        <Flat color={WORLD.lacquer} />
+      </mesh>
+      <mesh position={[0, 0.81, 0]} castShadow>
+        <boxGeometry args={[0.92, 0.07, 0.56]} />
+        <Flat color={WORLD.woodDark} />
+      </mesh>
+      <mesh position={[0, 0.45, 0.235]}>
+        <boxGeometry args={[0.5, 0.36, 0.01]} />
+        <Flat color={WORLD.lantern} />
+      </mesh>
+      {/* Incense bowl with three sticks. */}
+      <group position={[-0.18, 0.85, -0.06]}>
+        <mesh position={[0, 0.07, 0]}>
+          <cylinderGeometry args={[0.12, 0.09, 0.14, 8]} />
+          <Flat color="#8c6a3a" />
+        </mesh>
+        {[-0.04, 0, 0.04].map((dx) => (
+          <group key={dx} position={[dx, 0.27, 0]}>
+            <mesh>
+              <cylinderGeometry args={[0.006, 0.006, 0.28, 4]} />
+              <Flat color="#b3503a" />
+            </mesh>
+            <mesh position={[0, 0.145, 0]}>
+              <sphereGeometry args={[0.012, 5, 4]} />
+              <Flat color="#ff9a4a" emissive="#ff7a2a" emissiveIntensity={1.2} />
+            </mesh>
+          </group>
+        ))}
+        <group ref={smoke} position={[0, 0.3, 0]}>
+          {[0, 1, 2, 3].map((i) => (
+            <mesh key={i}>
+              <sphereGeometry args={[0.04, 6, 4]} />
+              <meshBasicMaterial color="#e8e4dc" transparent opacity={0.3} depthWrite={false} />
+            </mesh>
+          ))}
+        </group>
+      </group>
+      {/* The bamboo cup of fortune sticks. */}
+      <group position={[0.2, 0.85, 0.04]}>
+        <mesh position={[0, 0.13, 0]} castShadow>
+          <cylinderGeometry args={[0.075, 0.07, 0.26, 8]} />
+          <Flat color="#b8955a" />
+        </mesh>
+        <mesh position={[0, 0.2, 0]}>
+          <cylinderGeometry args={[0.077, 0.077, 0.02, 8]} />
+          <Flat color="#7f6236" />
+        </mesh>
+        {sticks.map(([sx, sz, tilt]) => (
+          <mesh
+            key={`${sx}-${sz}`}
+            position={[sx as number, 0.32, sz as number]}
+            rotation={[tilt as number, 0, (tilt as number) * 0.7]}
+          >
+            <boxGeometry args={[0.012, 0.3, 0.006]} />
+            <Flat color="#d9b77a" />
+          </mesh>
+        ))}
+      </group>
     </group>
   );
 }

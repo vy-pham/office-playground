@@ -13,6 +13,8 @@ import { AuthService } from './modules/auth/auth.service';
 import { TokenService } from './modules/auth/token.service';
 import { fishingRoutes } from './modules/fishing/fishing.routes';
 import { FishingService } from './modules/fishing/fishing.service';
+import { notesRoutes } from './modules/notes/notes.routes';
+import { NotesService } from './modules/notes/notes.service';
 import { roomsRoutes } from './modules/rooms/rooms.routes';
 import { RoomsService } from './modules/rooms/rooms.service';
 import { loadUserView } from './modules/users/user-view';
@@ -84,9 +86,19 @@ export function createApp({
     db,
     clock,
     online: (id) => realtime.onlineIn(id),
-    closeRoom: (id) => realtime.closeRoom(id),
+    closeRoom: (id) => {
+      realtime.closeRoom(id);
+      void notes.clearRoom(id);
+    },
+  });
+  const notes = new NotesService({
+    db,
+    clock,
+    canEnter: async (userId, roomId) => (rooms ? rooms.canEnter(userId, roomId) : 'missing'),
+    changed: (roomId) => realtime.notesChanged(roomId),
   });
   app.use(fishingRoutes(fishing, authenticate(tokens)));
+  app.use(notesRoutes(notes, authenticate(tokens)));
   app.use(roomsRoutes(rooms, authenticate(tokens), authLimiter));
   app.use(
     usersRoutes(db, authenticate(tokens), clock, (userId) => void realtime.userChanged(userId)),

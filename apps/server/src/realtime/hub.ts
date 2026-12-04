@@ -3,6 +3,7 @@ import {
   CLOSE_CODES,
   type ClientMessage,
   ClientMessageSchema,
+  cleanTimeZone,
   currentStatus,
   MAIN_ROOM,
   MOVE_INTERVAL_MS,
@@ -90,6 +91,11 @@ export class RealtimeHub {
   /** Everyone in a room. */
   online(roomId = MAIN_ROOM): PlayerView[] {
     return this.rooms.get(roomId)?.online ?? [];
+  }
+
+  /** A room's notice board changed. */
+  notesChanged(roomId: string) {
+    this.rooms.get(roomId)?.notesChanged();
   }
 
   /** The room was deleted: send everyone in it away and forget it. */
@@ -212,6 +218,7 @@ export class RealtimeHub {
         fishing: null,
         status: user.status,
         away: false,
+        tz: cleanTimeZone(hello.tz),
       },
       dirty: false,
       lastMoveAt: now,

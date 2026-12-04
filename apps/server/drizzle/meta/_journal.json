@@ -36,6 +36,13 @@
       "when": 1796404458707,
       "tag": "0004_fishing",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1796405809595,
+      "tag": "0005_notes",
+      "breakpoints": true
     }
   ]
 }

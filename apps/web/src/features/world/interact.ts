@@ -13,10 +13,13 @@ import {
 import { openFishing } from './fishingUi';
 import { goTo, player, route } from './input';
 import { animals, apples, act as send, standUp, sticks } from './presence';
+import { openUtil } from './utilUi';
 
-/** Sends an action; reading the board only opens it here. */
+/** Sends an action; reading a board or the clock only opens a panel here. */
 function act(id: string, action: ActionId) {
   if (action === 'readBoard') openFishing('board');
+  else if (action === 'readNotes') openUtil('notes');
+  else if (action === 'readClock') openUtil('clock');
   else send(id, action);
 }
 
