@@ -36,6 +36,11 @@ export function setAnchor(id: string, x: number, y: number, z: number) {
   a.z = z;
 }
 
+/** Forget an anchor whose thing is gone for good (someone left). */
+export function removeAnchor(id: string) {
+  anchors.delete(id);
+}
+
 /** Inside <Canvas>: projects every anchored label onto the screen. */
 export function LabelProjector() {
   const { camera, size } = useThree();
@@ -76,7 +81,11 @@ export function WorldLabel({
   // StrictMode calls refs with null and then the element again.
   const ref = useCallback(
     (el: HTMLDivElement | null) => {
-      anchor(id).el = el;
+      if (el) anchor(id).el = el;
+      else {
+        const a = anchors.get(id);
+        if (a) a.el = null;
+      }
     },
     [id],
   );

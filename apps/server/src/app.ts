@@ -11,7 +11,9 @@ import type { Mailer } from './mail/mailer';
 import { authRoutes } from './modules/auth/auth.routes';
 import { AuthService } from './modules/auth/auth.service';
 import { TokenService } from './modules/auth/token.service';
+import { loadUserView } from './modules/users/user-view';
 import { usersRoutes } from './modules/users/users.routes';
+import { RealtimeHub } from './realtime/hub';
 
 export interface AppDeps {
   env: Env;
@@ -64,9 +66,13 @@ export function createApp({
     res.json({ ok: true });
   });
   app.use(authRoutes(auth, authLimiter));
-  app.use(usersRoutes(db, authenticate(tokens), clock));
+  const realtime = new RealtimeHub({ tokens, loadUser: (id) => loadUserView(db, id) });
+  app.use(
+    usersRoutes(db, authenticate(tokens), clock, (userId) => void realtime.userChanged(userId)),
+  );
 
   app.use(notFound);
   app.use(errorHandler);
-  return app;
+  // Call `realtime.attach(httpServer)` once listening to accept WebSocket connections.
+  return Object.assign(app, { realtime });
 }

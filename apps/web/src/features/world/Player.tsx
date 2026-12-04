@@ -11,8 +11,9 @@ import { useFrame } from '@react-three/fiber';
 import { useEffect, useRef } from 'react';
 import type { Group, Mesh } from 'three';
 import { CharacterModel, type CharacterMotion } from '../character/CharacterModel';
-import { camera, cancelRoute, player, readMove, route, useWorldUi } from './input';
+import { camera, cancelRoute, goTo, player, readMove, route, useWorldUi } from './input';
 import { setAnchor } from './labels';
+import { reportPose } from './presence';
 
 const WALK_SPEED = 3.2;
 const RUN_SPEED = 6;
@@ -102,6 +103,15 @@ export function Player({ character }: { character: Character }) {
     // Long frames (tab switch) would teleport; cap the step.
     const dt = Math.min(rawDelta, 0.1);
     const s = state.current;
+    if (player.teleport) {
+      Object.assign(s, player.teleport, { vx: 0, vz: 0 });
+      player.teleport = null;
+      player.x = s.x;
+      player.z = s.z;
+      // Clicked somewhere before the server placed us: plan again from the new spot.
+      const target = route.target;
+      if (!target || !goTo(target)) cancelRoute();
+    }
     const move = readMove();
 
     // Camera-relative input → world direction.
@@ -140,6 +150,7 @@ export function Player({ character }: { character: Character }) {
     s.z = next.z;
     player.x = s.x;
     player.z = s.z;
+    player.facing = s.facing;
     setAnchor('self', s.x, 2.1, s.z);
     // Speed actually achieved (zero when pushing against a wall), drives the walk cycle.
     motion.current.speed = dt > 0 ? moved / dt : 0;
@@ -155,6 +166,7 @@ export function Player({ character }: { character: Character }) {
       group.current.position.set(s.x, 0, s.z);
       group.current.rotation.y = s.facing;
     }
+    reportPose(s.x, s.z, s.facing, motion.current.speed, performance.now());
 
     const gate = nearbyGate(s);
     if (gate !== useWorldUi.getState().nearGate) useWorldUi.setState({ nearGate: gate });

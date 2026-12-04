@@ -11,6 +11,8 @@ export default defineConfig({
       '/api': {
         target: process.env.API_PROXY_TARGET ?? 'http://localhost:4000',
         rewrite: (path) => path.replace(/^\/api/, ''),
+        // Realtime socket at /api/ws.
+        ws: true,
       },
     },
   },

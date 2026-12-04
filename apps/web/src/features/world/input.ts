@@ -40,6 +40,9 @@ export const camera = {
 export const player = {
   x: COURTYARD_SPAWN.x as number,
   z: COURTYARD_SPAWN.z as number,
+  facing: COURTYARD_SPAWN.facing as number,
+  /** Set to move the player instantly (e.g. the server's starting place); Player applies it. */
+  teleport: null as { x: number; z: number; facing: number } | null,
 };
 
 /** Click-to-move: the waypoints still ahead, and where the click landed. */

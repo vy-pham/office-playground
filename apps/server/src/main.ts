@@ -17,8 +17,10 @@ const server = app.listen(env.PORT, '0.0.0.0', () => {
     `  email:    ${env.SMTP_URL ? env.SMTP_URL.replace(/\/\/[^@]*@/, '//***@') : 'printed to this log'}`,
   );
 });
+app.realtime.attach(server);
 
 const shutdown = () => {
+  app.realtime.close();
   server.close(async () => {
     await database.close();
     process.exit(0);

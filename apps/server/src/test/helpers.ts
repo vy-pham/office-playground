@@ -1,3 +1,5 @@
+import { createServer, type Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import type { AuthResponse } from '@playground/shared';
 import request from 'supertest';
 import { createApp } from '../app';
@@ -35,6 +37,8 @@ export async function startTestApp(envOverrides: Record<string, string> = {}) {
     rateLimit: false,
   });
 
+  let server: Server | null = null;
+
   return {
     app,
     mailer,
@@ -50,6 +54,17 @@ export async function startTestApp(envOverrides: Record<string, string> = {}) {
         .expect(200);
       return res.body;
     },
-    close: () => database.close(),
+    /** Starts a real HTTP server with WebSockets; returns the `ws://…/ws` URL. */
+    async listen(): Promise<string> {
+      server = createServer(app);
+      app.realtime.attach(server);
+      await new Promise<void>((resolve) => server?.listen(0, '127.0.0.1', resolve));
+      return `ws://127.0.0.1:${(server.address() as AddressInfo).port}/ws`;
+    },
+    async close() {
+      app.realtime.close();
+      if (server) await new Promise((resolve) => server?.close(resolve));
+      await database.close();
+    },
   };
 }

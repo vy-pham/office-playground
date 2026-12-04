@@ -10,7 +10,9 @@ import { bindKeyboard, input } from './input';
 import { LabelProjector } from './labels';
 import { Occlusion } from './Occlusion';
 import { Player } from './Player';
+import { connectPresence } from './presence';
 import { WORLD } from './props/palette';
+import { RemotePlayers } from './RemotePlayers';
 import { Sky } from './sky/Sky';
 import { WorldLabels } from './WorldLabels';
 
@@ -19,6 +21,7 @@ export default function World({ user, character }: { user: UserView; character: 
   const [editing, setEditing] = useState(false);
 
   useEffect(() => bindKeyboard(), []);
+  useEffect(() => connectPresence(), []);
   useEffect(() => {
     input.enabled = !editing;
   }, [editing]);
@@ -39,13 +42,14 @@ export default function World({ user, character }: { user: UserView; character: 
         <Courtyard />
         <DestinationMarker />
         <Player character={character} />
+        <RemotePlayers />
         <CameraRig />
         <Occlusion />
         <LabelProjector />
       </Canvas>
 
       <WorldLabels selfName={user.displayName ?? ''} />
-      <Hud user={user} onEditCharacter={() => setEditing(true)} />
+      <Hud user={user} character={character} onEditCharacter={() => setEditing(true)} />
 
       {editing && (
         <Suspense fallback={null}>

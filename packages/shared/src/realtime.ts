@@ -1,0 +1,81 @@
+import { z } from 'zod';
+import type { Character } from './character';
+
+/**
+ * Realtime protocol: JSON messages over one WebSocket (`/ws` on the API server).
+ *
+ * 1. The client opens the socket and sends `hello` with its access token.
+ * 2. The server answers `welcome` (everyone in the area, recent chat) or closes the socket.
+ * 3. The client sends `move` while walking and `say` to chat; the server broadcasts.
+ *
+ * Positions are client-driven but checked by the server (speed and bounds). Anything that
+ * decides an outcome (seats, fish) will be server-side when it exists.
+ */
+
+/** How often a walking client reports its position, and the server broadcasts moves. */
+export const MOVE_INTERVAL_MS = 100;
+export const CHAT_MAX_LENGTH = 200;
+/** Messages kept in memory and sent to people who arrive. */
+export const CHAT_HISTORY = 50;
+/** Fastest anyone can move (m/s); a little above running speed. */
+export const MAX_MOVE_SPEED = 7;
+
+export const CLOSE_CODES = {
+  /** Malformed or unexpected message. */
+  protocol: 4000,
+  /** The same account connected from somewhere else (another tab or device). */
+  replaced: 4001,
+  /** Too many messages. */
+  flood: 4029,
+  /** Missing, invalid or expired access token. */
+  unauthorized: 4401,
+  /** No `hello` in time. */
+  helloTimeout: 4408,
+} as const;
+
+const coord = z.number().min(-1000).max(1000);
+const PoseSchema = z.object({ x: coord, z: coord, facing: z.number().min(-100).max(100) });
+
+export const ClientMessageSchema = z.discriminatedUnion('t', [
+  z.object({
+    t: z.literal('hello'),
+    token: z.string().min(1).max(4096),
+    /** Where the client already is (after a reconnect). Omitted on a fresh page load. */
+    at: PoseSchema.optional(),
+  }),
+  PoseSchema.extend({ t: z.literal('move'), speed: z.number().min(0).max(50) }),
+  z.object({ t: z.literal('say'), text: z.string().trim().min(1).max(CHAT_MAX_LENGTH) }),
+]);
+export type ClientMessage = z.infer<typeof ClientMessageSchema>;
+
+export interface PlayerView {
+  id: string;
+  name: string;
+  /** Null if the stored look is outdated; draw a default one. */
+  character: Character | null;
+  x: number;
+  z: number;
+  facing: number;
+  speed: number;
+}
+
+export interface ChatMessage {
+  id: string;
+  from: string;
+  name: string;
+  text: string;
+  /** Epoch ms. */
+  at: number;
+}
+
+/** [id, x, z, facing, speed] — compact, sent ten times a second. */
+export type MoveTuple = [string, number, number, number, number];
+
+export type ServerMessage =
+  | { t: 'welcome'; you: PlayerView; players: PlayerView[]; chat: ChatMessage[] }
+  | { t: 'join'; player: PlayerView }
+  | { t: 'update'; player: PlayerView }
+  | { t: 'leave'; id: string }
+  | { t: 'moves'; moves: MoveTuple[] }
+  | { t: 'chat'; message: ChatMessage }
+  | { t: 'error'; code: 'RATE_LIMITED' };

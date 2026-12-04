@@ -1,23 +1,45 @@
-import { moonIllumination, moonPhaseName, sunTimes, type UserView } from '@playground/shared';
-import { useEffect, useState } from 'react';
+import {
+  type Character,
+  moonIllumination,
+  moonPhaseName,
+  sunTimes,
+  type UserView,
+} from '@playground/shared';
+import { type ReactNode, useEffect, useState } from 'react';
 import { LanguageSwitch } from '../../components/LanguageSwitch';
 import { Button, Glass } from '../../components/ui';
 import { useLocale, useT } from '../../i18n';
 import type { MessageKey } from '../../i18n/messages';
 import { APP_NAME } from '../../lib/config';
 import { api } from '../../stores/session';
+import { ChatPanel, useChatHotkey } from './ChatPanel';
 import { useWorldUi } from './input';
 import { Joystick } from './Joystick';
+import { PeoplePanel } from './PeoplePanel';
+import { reclaimPresence, setChatOpen, usePresence } from './presence';
 import { timeIsOverridden, WORLD_LOCATION, worldNow } from './sky/worldTime';
 
 const coarsePointer = () =>
   typeof window !== 'undefined' && window.matchMedia('(pointer: coarse)').matches;
 
 /** Everything drawn over the 3D view. The layer ignores the pointer except on its panels. */
-export function Hud({ user, onEditCharacter }: { user: UserView; onEditCharacter: () => void }) {
+export function Hud({
+  user,
+  character,
+  onEditCharacter,
+}: {
+  user: UserView;
+  character: Character;
+  onEditCharacter: () => void;
+}) {
   const t = useT();
   const nearGate = useWorldUi((s) => s.nearGate);
   const [touch, setTouch] = useState(coarsePointer);
+  const chatOpen = usePresence((s) => s.chatOpen);
+  const unread = usePresence((s) => s.unread);
+  const peopleCount = usePresence((s) => Object.keys(s.players).length + 1);
+  const [peopleOpen, setPeopleOpen] = useState(false);
+  useChatHotkey();
 
   useEffect(() => {
     const mq = window.matchMedia('(pointer: coarse)');
@@ -50,26 +72,125 @@ export function Hud({ user, onEditCharacter }: { user: UserView; onEditCharacter
       </div>
 
       <div className="flex flex-col items-center gap-3">
+        <ConnectionNotice />
         {nearGate && nearGate !== 'main' && (
           <Glass className="animate-rise px-5 py-3 text-center" role="status">
             {t('world.gatePrompt', { name: t(`world.gate.${nearGate}` as MessageKey) })}
           </Glass>
         )}
+        {(chatOpen || peopleOpen) && (
+          <div className="flex w-full flex-col items-stretch gap-3 sm:flex-row sm:items-end sm:justify-between">
+            <div>{chatOpen && <ChatPanel />}</div>
+            <div>
+              {peopleOpen && <PeoplePanel selfName={user.displayName ?? ''} selfLook={character} />}
+            </div>
+          </div>
+        )}
         <div className="flex w-full items-end justify-between gap-3">
-          {touch ? <Joystick label={t('world.joystick')} /> : <span />}
-          <div className="flex flex-col items-end gap-2 sm:flex-row sm:items-center">
+          <div className="flex-1">{touch && <Joystick label={t('world.joystick')} />}</div>
+          <Glass className="pointer-events-auto flex items-center gap-1 rounded-full p-1.5">
+            <ToolButton
+              label={t('toolbar.chat')}
+              active={chatOpen}
+              badge={unread}
+              onClick={() => setChatOpen(!chatOpen)}
+              icon={<ChatIcon />}
+            />
+            <ToolButton
+              label={t('toolbar.people')}
+              active={peopleOpen}
+              count={peopleCount}
+              onClick={() => setPeopleOpen((v) => !v)}
+              icon={<PeopleIcon />}
+            />
+            <ToolButton
+              label={t('toolbar.character')}
+              onClick={onEditCharacter}
+              icon={<CharacterIcon />}
+            />
+          </Glass>
+          <div className="flex flex-1 justify-end">
             {!touch && (
-              <Glass className="hidden px-4 py-2 text-muted-dark text-sm md:block">
+              <Glass className="hidden px-4 py-2 text-muted-dark text-sm xl:block">
                 {t('world.hint')}
               </Glass>
             )}
-            <Button variant="dark" className="pointer-events-auto" onClick={onEditCharacter}>
-              {t('home.changeCharacter')}
-            </Button>
           </div>
         </div>
       </div>
     </div>
+  );
+}
+
+function ToolButton({
+  label,
+  icon,
+  onClick,
+  active,
+  badge,
+  count,
+}: {
+  label: string;
+  icon: ReactNode;
+  onClick: () => void;
+  active?: boolean;
+  badge?: number;
+  count?: number;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-pressed={active}
+      title={label}
+      className={`relative flex h-11 items-center gap-2 rounded-full px-3.5 font-semibold text-sm transition sm:px-4 ${
+        active ? 'bg-ink text-cream' : 'text-ink hover:bg-ink/5'
+      }`}
+    >
+      {icon}
+      <span className="hidden sm:inline">{label}</span>
+      {count !== undefined && (
+        <span
+          className={`rounded-full px-1.5 text-xs tabular-nums ${active ? 'bg-cream/20' : 'bg-ink/10'}`}
+        >
+          {count}
+        </span>
+      )}
+      {!!badge && (
+        <span className="-top-1 -right-1 absolute flex h-5 min-w-5 items-center justify-center rounded-full bg-lantern px-1 text-cream text-xs tabular-nums">
+          {badge > 9 ? '9+' : badge}
+        </span>
+      )}
+    </button>
+  );
+}
+
+/** Connecting, reconnecting, or this account took over from another tab. */
+function ConnectionNotice() {
+  const t = useT();
+  const status = usePresence((s) => s.status);
+  if (status === 'online' || status === 'offline') return null;
+  if (status === 'replaced') {
+    return (
+      <Glass
+        className="pointer-events-auto flex animate-rise items-center gap-3 py-2 pr-2 pl-5 text-sm"
+        role="status"
+      >
+        {t('presence.replaced')}
+        <Button variant="dark" className="h-9 px-4" onClick={reclaimPresence}>
+          {t('presence.useHere')}
+        </Button>
+      </Glass>
+    );
+  }
+  return (
+    <Glass
+      className="flex animate-rise items-center gap-2 px-4 py-2 text-muted-dark text-sm"
+      role="status"
+    >
+      <span className="size-2 animate-pulse rounded-full bg-ginkgo" />
+      {t(status === 'connecting' ? 'presence.connecting' : 'presence.reconnecting')}
+    </Glass>
   );
 }
 
@@ -135,6 +256,43 @@ function useWorldClock() {
     return () => clearInterval(id);
   }, []);
   return now;
+}
+
+const ICON = {
+  viewBox: '0 0 24 24',
+  className: 'size-5',
+  fill: 'none',
+  stroke: 'currentColor',
+  strokeWidth: 2,
+  strokeLinecap: 'round',
+  strokeLinejoin: 'round',
+} as const;
+
+function ChatIcon() {
+  return (
+    <svg aria-hidden {...ICON}>
+      <path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12Z" />
+    </svg>
+  );
+}
+
+function PeopleIcon() {
+  return (
+    <svg aria-hidden {...ICON}>
+      <circle cx="9" cy="8" r="3.5" />
+      <path d="M2.5 20a6.5 6.5 0 0 1 13 0" />
+      <path d="M16 4.6a3.5 3.5 0 0 1 0 6.8M18.5 14a6.5 6.5 0 0 1 3 6" />
+    </svg>
+  );
+}
+
+function CharacterIcon() {
+  return (
+    <svg aria-hidden {...ICON}>
+      <circle cx="12" cy="7.5" r="4" />
+      <path d="M5 21v-1.5A5.5 5.5 0 0 1 10.5 14h3a5.5 5.5 0 0 1 5.5 5.5V21" />
+    </svg>
+  );
 }
 
 function SunIcon() {

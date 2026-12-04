@@ -11,7 +11,7 @@
 | Phần        | Lựa chọn                                              | Lý do                                                                |
 | ----------- | ----------------------------------------------------- | -------------------------------------------------------------------- |
 | Render 3D   | three.js qua **React Three Fiber** + drei             | Viết scene bằng component React, cùng hệ với UI                      |
-| Realtime    | **Colyseus** gắn vào server Express hiện tại          | Room, đồng bộ state, xác thực bằng access token khi join             |
+| Realtime    | WebSocket (`ws`) gắn vào server Express hiện tại      | Giao thức JSON nhỏ, kiểm tra bằng zod; xác thực bằng access token    |
 | DB          | PostgreSQL + Drizzle                                  | Dữ liệu quan hệ: nhân vật, túi đồ, cá, bảng xếp hạng; có transaction |
 | Auth        | Mã qua email + JWT ngắn hạn + refresh token xoay vòng | Dùng được cho cả web lẫn app mobile                                  |
 | Mobile      | Capacitor                                             | Dùng lại gần như toàn bộ code web                                    |
@@ -23,7 +23,7 @@
 - [x] **M1: Tạo nhân vật.** Nhân vật chibi dựng từ khối cơ bản (`CharacterModel`), mặt vẽ bằng canvas texture, chớp mắt; màn tạo/đổi nhân vật có xem trước xoay được, Randomise; lưu ở bảng `characters` (JSONB, server kiểm tra bằng zod).
 - [x] **M2: Đi dạo một mình.** Sân chính (bản đồ là dữ liệu trong `packages/shared/src/world`: đình, hồ sen, cổng, đèn đá, ghế, bảng tin, rừng cây), WASD / phím mũi tên / joystick, Shift chạy, va chạm có trượt, camera đi theo (Q/E, kéo chuột, cuộn để zoom), cây che thì mờ đi, biển cổng "Sắp mở".
 - [x] **M2.1: Click để đi + ngày/đêm.** Click chuột trái/chạm để đi (A* trên lưới 0,5 m, làm mượt đường), chuột phải xoay/ngẩng camera. Trời theo giờ thật: vị trí mặt trời/mặt trăng, pha trăng, mọc/lặn tính thiên văn; bóng đổ theo hướng mặt trời/trăng; sao, đèn lồng sáng ban đêm; `?time=` / `?speed=` để xem thử.
-- [ ] **M3: Multiplayer.** Colyseus room cho từng khu, thấy nhau di chuyển (nội suy), tên trên đầu, bong bóng "Say", chat theo khu, danh sách People.
+- [x] **M3: Multiplayer.** WebSocket `/ws` (giao thức trong `packages/shared/src/realtime.ts`): thấy nhau di chuyển (10 lần/giây, làm mượt), tên trên đầu, bong bóng lời nói, chat của khu (giữ 50 tin gần nhất trong bộ nhớ, chống spam), danh sách People (bấm để đi tới), đổi nhân vật/tên hiện ngay cho mọi người, tự kết nối lại, mở tab khác thì tab cũ nhường chỗ, vào lại thì về chỗ cũ. Server giới hạn tốc độ và phạm vi di chuyển.
 - [ ] **M4: Ghế & trạng thái.** Ngồi / đứng dậy, ghế trống / có người, trạng thái Working / Focus / Taking a break.
 - [ ] **M5: Hiên trà.** Pha trà, pha cà phê phin, uống (có thời gian và animation, đồng bộ cho mọi người thấy).
 - [ ] **M6: Hồ sen.** Câu cá (mini-game canh thời điểm), túi đồ, thả cá về hồ, bảng xếp hạng.

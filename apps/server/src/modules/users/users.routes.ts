@@ -8,7 +8,13 @@ import { AppError } from '../../lib/errors';
 import { parse } from '../../lib/validate';
 import { loadUserView } from './user-view';
 
-export function usersRoutes(db: Db, auth: RequestHandler, clock: Clock) {
+/** `onChange` is told when someone's name or look changes (to update the live world). */
+export function usersRoutes(
+  db: Db,
+  auth: RequestHandler,
+  clock: Clock,
+  onChange: (userId: string) => void = () => {},
+) {
   const router = Router();
 
   const me = async (req: Request) => {
@@ -27,7 +33,9 @@ export function usersRoutes(db: Db, auth: RequestHandler, clock: Clock) {
       .update(users)
       .set(patch)
       .where(eq(users.id, req.userId ?? ''));
-    res.json(await me(req));
+    const view = await me(req);
+    if (patch.displayName !== undefined) onChange(view.id);
+    res.json(view);
   });
 
   router.put('/me/character', auth, async (req, res) => {
@@ -38,6 +46,7 @@ export function usersRoutes(db: Db, auth: RequestHandler, clock: Clock) {
       .insert(characters)
       .values(row)
       .onConflictDoUpdate({ target: characters.userId, set: row });
+    onChange(userId);
     res.json(await me(req));
   });
 
