@@ -66,7 +66,9 @@ export function ActionPrompt() {
               ? 'thing.stickHeld'
               : held === 'throwSeeds'
                 ? 'thing.seedsHeld'
-                : 'thing.catHeld',
+                : held === 'throwFishFood'
+                  ? 'thing.fishFoodHeld'
+                  : 'thing.catHeld',
           )}
         </span>
         <ActionButton keyLabel="F" label={t(`act.${held}` as MessageKey)} onClick={actOnHeld} />

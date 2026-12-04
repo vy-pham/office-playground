@@ -4,6 +4,7 @@ import { WORLD } from './props/palette';
 import {
   Bench,
   Clock,
+  FishFoodSack,
   Flat,
   Gate,
   Lantern,
@@ -50,6 +51,8 @@ function PropView({ prop }: { prop: Prop }) {
       return <Wall {...prop} />;
     case 'nest':
       return <Nest {...prop} />;
+    case 'fishfood':
+      return <FishFoodSack {...prop} />;
   }
 }
 

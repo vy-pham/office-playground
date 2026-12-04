@@ -36,6 +36,8 @@ const ANIMAL_ACTIONS = new Set([
   'putCat',
   'takeSeeds',
   'throwSeeds',
+  'takeFishFood',
+  'throwFishFood',
 ]);
 
 /** Chat: at most this many messages per window per person. */
@@ -255,7 +257,8 @@ export class Room {
   ) {
     const v = client.view;
     // From a seat you can still pet the dog, put the cat down or scatter seed.
-    if (v.seat && action !== 'petDog' && action !== 'putCat' && action !== 'throwSeeds') return;
+    const fromSeat = ['petDog', 'putCat', 'throwSeeds', 'throwFishFood'];
+    if (v.seat && !fromSeat.includes(action)) return;
     const sim = this.animals;
     const target = sim.thing(id);
     const sticks = (thrown?: { id: string; from: { x: number; z: number } }) =>
@@ -312,6 +315,28 @@ export class Room {
         const feed = sim.throwSeeds(v);
         if (typeof feed === 'string') return fail(feed);
         this.emote(client, 'throwSeeds', { id: feed.id, kind: 'nest', x: feed.x, z: feed.z, r: 0 });
+        this.broadcast({ t: 'update', player: v });
+        this.broadcast({ t: 'feeds', feeds: sim.feedViews() });
+        return;
+      }
+      case 'takeFishFood': {
+        const err = sim.takeFishFood(v, id);
+        if (err) return fail(err);
+        const sack = interactableById(id);
+        if (sack) this.emote(client, 'takeFishFood', sack);
+        this.broadcast({ t: 'update', player: v });
+        return;
+      }
+      case 'throwFishFood': {
+        const feed = sim.throwFishFood(v);
+        if (typeof feed === 'string') return fail(feed);
+        this.emote(client, 'throwFishFood', {
+          id: feed.id,
+          kind: 'fishfood',
+          x: feed.x,
+          z: feed.z,
+          r: 0,
+        });
         this.broadcast({ t: 'update', player: v });
         this.broadcast({ t: 'feeds', feeds: sim.feedViews() });
         return;

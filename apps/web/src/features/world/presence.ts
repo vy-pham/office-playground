@@ -80,7 +80,9 @@ export type ToastKey =
   | 'cat'
   | 'shoo'
   | 'seeds'
-  | 'scattered';
+  | 'scattered'
+  | 'fishFood'
+  | 'fishFed';
 
 export interface AppleState extends AppleView {
   /** When it started falling (s); 0 = already on the ground when we arrived. */
@@ -297,6 +299,8 @@ function handle(msg: ServerMessage) {
       animals.clear();
       setAnimals(msg.world.animals);
       setSticks(msg.world.sticks);
+      // Food already down when we arrive has been there a while: the fish are at it.
+      for (const f of msg.world.feeds) feedStarted.set(f.id, nowSeconds() - 5);
       usePresence.setState({ feeds: msg.world.feeds });
       const players: Record<string, PlayerView> = {};
       for (const p of msg.players) {
@@ -368,6 +372,8 @@ function handle(msg: ServerMessage) {
       if (self && msg.action === 'shooCat') toast('shoo');
       if (self && msg.action === 'takeSeeds') toast('seeds');
       if (self && msg.action === 'throwSeeds') toast('scattered');
+      if (self && msg.action === 'takeFishFood') toast('fishFood');
+      if (self && msg.action === 'throwFishFood') toast('fishFed');
       usePresence.setState({ apples: [...apples.values()] });
       return;
     }

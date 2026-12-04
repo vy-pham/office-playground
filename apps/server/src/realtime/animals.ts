@@ -6,7 +6,10 @@ import {
   type AnimalTuple,
   buildNavGrid,
   COURTYARD,
+  clampToWater,
+  distanceToWater,
   type FeedView,
+  FISH_FOOD,
   findPath,
   type Interactable,
   inReach,
@@ -40,9 +43,12 @@ const CARRY_MS = 30_000;
 const THROW_DISTANCE = 6.5;
 /** A thrown stick is in the air this long. */
 const STICK_FLIGHT_MS = 700;
-/** Scattered birdseed lasts this long, and at most this many patches at once. */
-const FEED_MS = 25_000;
+/** Scattered food lasts this long, and at most this many patches of each kind at once. */
+const FEED_MS = { birds: 25_000, fish: 20_000 };
 const MAX_FEEDS = 3;
+/** Fish food can be thrown from this close to the water, and lands this far out. */
+const POND_THROW_REACH = 2.5;
+const POND_THROW_DISTANCE = 2.2;
 /** How far ahead seed is scattered. */
 const SCATTER_DISTANCE = 3;
 
@@ -573,8 +579,9 @@ export class AnimalSim {
       return;
     }
     // Seed on the ground: most birds come down for it within a second or two.
-    if (this.feeds.size > 0 && this.random() < dt * 0.8) {
-      const feeds = [...this.feeds.values()];
+    const seed = [...this.feeds.values()].filter((f) => f.kind === 'birds');
+    if (seed.length > 0 && this.random() < dt * 0.8) {
+      const feeds = seed;
       const feed = feeds[Math.floor(this.random() * feeds.length)] as FeedView;
       const angle = this.random() * Math.PI * 2;
       const r = 0.25 + this.random() * 0.55;
@@ -785,13 +792,40 @@ export class AnimalSim {
       }
     }
     player.holding = null;
-    if (this.feeds.size >= MAX_FEEDS) {
-      const oldest = [...this.feeds.values()].sort((a, b) => a.until - b.until)[0];
+    return this.addFeed('birds', spot);
+  }
+
+  /** At the sack by the pond: a handful of fish food. */
+  takeFishFood(player: PlayerView, sackId: string): ActionError | null {
+    if (player.holding) return 'HANDS_FULL';
+    const sack = interactableById(sackId);
+    if (sack?.kind !== 'fishfood') return 'GONE';
+    if (!inReach(player, sack, REACH_SLACK)) return 'TOO_FAR';
+    player.holding = FISH_FOOD;
+    return null;
+  }
+
+  /** Throws fish food onto the water in front (you have to be at the pond's edge). */
+  throwFishFood(player: PlayerView): FeedView | ActionError {
+    if (player.holding !== FISH_FOOD) return 'GONE';
+    if (distanceToWater(player) > POND_THROW_REACH) return 'TOO_FAR';
+    const ahead = {
+      x: player.x + Math.sin(player.facing) * POND_THROW_DISTANCE,
+      z: player.z + Math.cos(player.facing) * POND_THROW_DISTANCE,
+    };
+    player.holding = null;
+    return this.addFeed('fish', clampToWater(ahead));
+  }
+
+  private addFeed(kind: FeedView['kind'], spot: Vec2): FeedView {
+    const same = [...this.feeds.values()].filter((f) => f.kind === kind);
+    if (same.length >= MAX_FEEDS) {
+      const oldest = same.sort((a, b) => a.until - b.until)[0];
       if (oldest) this.feeds.delete(oldest.id);
     }
     this.feedSeq += 1;
-    const feed = { id: `f${this.feedSeq}`, x: round(spot.x), z: round(spot.z) };
-    this.feeds.set(feed.id, { ...feed, until: this.now() + FEED_MS });
+    const feed: FeedView = { id: `f${this.feedSeq}`, kind, x: round(spot.x), z: round(spot.z) };
+    this.feeds.set(feed.id, { ...feed, until: this.now() + FEED_MS[kind] });
     return feed;
   }
 

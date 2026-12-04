@@ -46,6 +46,8 @@ export const ACTION_POSE: Partial<Record<ActionId, EmoteKind>> = {
   shooCat: 'shoo',
   takeSeeds: 'bend',
   throwSeeds: 'scatter',
+  takeFishFood: 'bend',
+  throwFishFood: 'scatter',
 };
 
 export interface Pose {

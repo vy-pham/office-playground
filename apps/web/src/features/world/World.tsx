@@ -7,6 +7,7 @@ import { Apples, FallingLeaves } from './Apples';
 import { CameraRig } from './CameraRig';
 import { Courtyard } from './Courtyard';
 import { DestinationMarker } from './DestinationMarker';
+import { PondLife } from './Fish';
 import { Hud } from './Hud';
 import { bindKeyboard, input } from './input';
 import { LabelProjector } from './labels';
@@ -55,6 +56,7 @@ export default function World({
         <RemotePlayers />
         <Apples />
         <Animals />
+        <PondLife />
         <FallingLeaves />
         <CameraRig />
         <Occlusion />

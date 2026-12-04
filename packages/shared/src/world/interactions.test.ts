@@ -4,6 +4,7 @@ import { COURTYARD, PLAYER_RADIUS } from './courtyard';
 import {
   appleThing,
   approachPoint,
+  FISH_FOOD_SACKS,
   inReach,
   LANTERNS,
   NESTS,
@@ -50,7 +51,7 @@ describe('interactions', () => {
   });
 
   it('every lantern, tree and nest can be walked up to from the spawn, ending within reach', () => {
-    for (const thing of [...LANTERNS, ...TREES, ...NESTS]) {
+    for (const thing of [...LANTERNS, ...TREES, ...NESTS, ...FISH_FOOD_SACKS]) {
       const path = findPath(grid, spawn, approachPoint(thing, spawn));
       expect(path, thing.id).not.toBeNull();
       const end = path?.at(-1) ?? spawn;

@@ -2,6 +2,7 @@ import {
   type Character,
   COURTYARD,
   COURTYARD_SPAWN,
+  FISH_FOOD,
   interactableById,
   moveCircle,
   nearbyGate,
@@ -97,11 +98,13 @@ function followRoute(s: { x: number; z: number }, dt: number) {
 export const carryOf = (holding: string | null) =>
   holding === SEEDS
     ? 'seeds'
-    : holding?.startsWith('stick:')
-      ? 'stick'
-      : holding?.startsWith('cat:')
-        ? 'cat'
-        : null;
+    : holding === FISH_FOOD
+      ? 'fishfood'
+      : holding?.startsWith('stick:')
+        ? 'stick'
+        : holding?.startsWith('cat:')
+          ? 'cat'
+          : null;
 
 const turnTowards = (from: number, to: number, k: number) => {
   const diff = Math.atan2(Math.sin(to - from), Math.cos(to - from));

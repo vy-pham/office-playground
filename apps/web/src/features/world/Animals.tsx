@@ -459,9 +459,11 @@ function Seeds() {
   const feeds = usePresence((s) => s.feeds);
   return (
     <>
-      {feeds.map((f) => (
-        <SeedPatch key={f.id} id={f.id} x={f.x} z={f.z} />
-      ))}
+      {feeds
+        .filter((f) => f.kind === 'birds')
+        .map((f) => (
+          <SeedPatch key={f.id} id={f.id} x={f.x} z={f.z} />
+        ))}
     </>
   );
 }

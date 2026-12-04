@@ -1,4 +1,13 @@
-import { NESTS, type PlayerView, SEATS, SEEDS, STICK_SPOTS } from '@playground/shared';
+import {
+  distanceToWater,
+  FISH_FOOD,
+  FISH_FOOD_SACKS,
+  NESTS,
+  type PlayerView,
+  SEATS,
+  SEEDS,
+  STICK_SPOTS,
+} from '@playground/shared';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { AnimalSim } from '../realtime/animals';
 
@@ -150,6 +159,36 @@ describe('cats', () => {
     const stick = STICK_SPOTS[0] as { x: number; z: number };
     Object.assign(me, { x: stick.x + 0.5, z: stick.z });
     expect(sim.pickStick(me, 'stick:0')).toBeNull();
+  });
+});
+
+describe('fish food', () => {
+  it('is taken from the sack and thrown onto the water from the edge of the pond', () => {
+    const sack = FISH_FOOD_SACKS[0] as { x: number; z: number };
+    const me = person('p1', sack.x + 0.8, sack.z + 0.3, Math.PI);
+    expect(sim.takeFishFood(me, 'fishfood:0')).toBeNull();
+    expect(me.holding).toBe(FISH_FOOD);
+
+    // Too far from the water: refused, still in hand.
+    const away = { ...me, z: me.z + 5 };
+    expect(sim.throwFishFood(away)).toBe('TOO_FAR');
+
+    const feed = sim.throwFishFood(me);
+    if (typeof feed === 'string') throw new Error(feed);
+    expect(feed.kind).toBe('fish');
+    expect(distanceToWater(feed)).toBe(0);
+    expect(me.holding).toBeNull();
+  });
+
+  it('does not bring the birds down to the water', () => {
+    const sack = FISH_FOOD_SACKS[0] as { x: number; z: number };
+    const me = person('p1', sack.x + 0.8, sack.z + 0.3, Math.PI);
+    sim.takeFishFood(me, 'fishfood:0');
+    const feed = sim.throwFishFood(me);
+    if (typeof feed === 'string') throw new Error(feed);
+    run([], 10);
+    const birds = sim.animals.filter((a) => a.spec.kind === 'bird');
+    expect(birds.some((b) => dist(b, feed) < 1)).toBe(false);
   });
 });
 

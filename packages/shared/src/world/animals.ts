@@ -73,12 +73,38 @@ export const STICK_SPOTS: Vec2[] = [
 ];
 
 /** Places a bird can land: bench seats, lantern tops, pond railing posts, open ground. */
-/** Birdseed scattered on the ground: birds come and peck at it until it is gone. */
+/**
+ * Food scattered by someone: birdseed on the ground (birds come and peck) or fish food on
+ * the pond (the fish crowd round). It is eaten up after a while.
+ */
 export interface FeedView {
   id: string;
+  kind: 'birds' | 'fish';
   x: number;
   z: number;
 }
+
+/** Fish in the lotus pond. Drawn by clients from the shared clock; food draws them in. */
+export interface FishSpec {
+  id: string;
+  /** koi: orange and white; red: red koi; gold: golden koi; goldfish: small, fancy tail;
+   * carp: big black carp, shy. */
+  species: 'koi' | 'red' | 'gold' | 'goldfish' | 'carp';
+  /** Body length (m). */
+  size: number;
+  /** Varies each fish's path and timing. */
+  seed: number;
+}
+
+export const FISH: FishSpec[] = [
+  { id: 'fish:0', species: 'koi', size: 0.72, seed: 1 },
+  { id: 'fish:1', species: 'koi', size: 0.64, seed: 2 },
+  { id: 'fish:2', species: 'red', size: 0.66, seed: 3 },
+  { id: 'fish:3', species: 'gold', size: 0.62, seed: 4 },
+  { id: 'fish:4', species: 'goldfish', size: 0.36, seed: 5 },
+  { id: 'fish:5', species: 'goldfish', size: 0.34, seed: 6 },
+  { id: 'fish:6', species: 'carp', size: 0.82, seed: 7 },
+];
 
 export interface Perch {
   id: string;

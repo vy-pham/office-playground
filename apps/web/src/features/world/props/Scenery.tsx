@@ -1,4 +1,11 @@
-import { lanternIdAt, NESTS, type Prop, SEATS, treeIdAt } from '@playground/shared';
+import {
+  FISH_FOOD_SACKS,
+  lanternIdAt,
+  NESTS,
+  type Prop,
+  SEATS,
+  treeIdAt,
+} from '@playground/shared';
 import { useFrame } from '@react-three/fiber';
 import { useRef } from 'react';
 import type { Group } from 'three';
@@ -141,6 +148,36 @@ export function Nest({ x, z }: PropOf<'nest'>) {
           <Flat color="#e6c45a" />
         </mesh>
       </group>
+    </group>
+  );
+}
+
+/** A sack of fish food at the pond's edge, with a little scoop. */
+export function FishFoodSack({ x, z }: PropOf<'fishfood'>) {
+  const id = FISH_FOOD_SACKS.find((s) => s.x === x && s.z === z)?.id;
+  return (
+    <group position={[x, 0, z]} userData={{ interactable: id }}>
+      <mesh position={[0, 0.2, 0]} scale={[1, 1.2, 0.85]} castShadow>
+        <sphereGeometry args={[0.2, 8, 6]} />
+        <Flat color="#b9523a" />
+      </mesh>
+      <mesh position={[0, 0.42, 0]}>
+        <cylinderGeometry args={[0.12, 0.16, 0.08, 8]} />
+        <Flat color="#9b4330" />
+      </mesh>
+      <mesh position={[0, 0.465, 0]}>
+        <cylinderGeometry args={[0.11, 0.11, 0.01, 8]} />
+        <Flat color="#c98a4a" />
+      </mesh>
+      {/* A fish drawn on the sack. */}
+      <mesh position={[0, 0.24, 0.17]} scale={[1, 0.5, 0.2]}>
+        <sphereGeometry args={[0.06, 6, 4]} />
+        <Flat color="#f3d9a8" />
+      </mesh>
+      <mesh position={[0.1, 0.45, 0.05]} rotation={[0.4, 0, -0.6]}>
+        <cylinderGeometry args={[0.012, 0.012, 0.22, 4]} />
+        <Flat color="#7a5533" />
+      </mesh>
     </group>
   );
 }
@@ -438,13 +475,33 @@ export function Pond({ x, z, w, d }: PropOf<'pond'>) {
   }
   return (
     <group position={[x, 0, z]}>
-      <mesh position={[0, 0.12, 0]} receiveShadow>
-        <boxGeometry args={[w + 0.7, 0.24, d + 0.7]} />
-        <Flat color={WORLD.stone} />
+      {/* A dark floor and a stone rim, with clear water on top so the fish show through. */}
+      <mesh position={[0, 0.01, 0]} receiveShadow>
+        <boxGeometry args={[w, 0.02, d]} />
+        <Flat color="#25392f" />
       </mesh>
-      <mesh position={[0, 0.2, 0]} receiveShadow>
-        <boxGeometry args={[w, 0.1, d]} />
-        <meshStandardMaterial color={WORLD.water} roughness={0.25} metalness={0.05} />
+      {[-1, 1].map((side) => (
+        <group key={side}>
+          <mesh position={[0, 0.13, side * (d / 2 + 0.175)]} receiveShadow castShadow>
+            <boxGeometry args={[w + 0.7, 0.26, 0.35]} />
+            <Flat color={WORLD.stone} />
+          </mesh>
+          <mesh position={[side * (w / 2 + 0.175), 0.13, 0]} receiveShadow castShadow>
+            <boxGeometry args={[0.35, 0.26, d]} />
+            <Flat color={WORLD.stone} />
+          </mesh>
+        </group>
+      ))}
+      <mesh position={[0, 0.225, 0]}>
+        <boxGeometry args={[w, 0.02, d]} />
+        <meshStandardMaterial
+          color={WORLD.water}
+          roughness={0.15}
+          metalness={0.05}
+          transparent
+          opacity={0.38}
+          depthWrite={false}
+        />
       </mesh>
       {pads.map(([px, pz, r], i) => (
         <group key={`${px},${pz}`} position={[px, 0.26, pz]}>

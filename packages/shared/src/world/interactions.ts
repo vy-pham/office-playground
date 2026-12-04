@@ -15,7 +15,8 @@ export type InteractableKind =
   | 'stick'
   | 'dog'
   | 'cat'
-  | 'nest';
+  | 'nest'
+  | 'fishfood';
 
 export const ACTION_IDS = [
   'sit',
@@ -32,6 +33,8 @@ export const ACTION_IDS = [
   'putCat',
   'takeSeeds',
   'throwSeeds',
+  'takeFishFood',
+  'throwFishFood',
 ] as const;
 export type ActionId = (typeof ACTION_IDS)[number];
 
@@ -45,10 +48,13 @@ export const ACTIONS: Record<InteractableKind, ActionId[]> = {
   dog: ['petDog'],
   cat: ['pickCat', 'shooCat'],
   nest: ['takeSeeds'],
+  fishfood: ['takeFishFood'],
 };
 
 /** What is held for a `holding` value: a stick or cat id, or a handful of birdseed. */
 export const SEEDS = 'seeds';
+/** `holding` value for a handful of fish food. */
+export const FISH_FOOD = 'fishfood';
 
 /** Things that move or come and go: matched by id prefix, not in the static list. */
 export const isDynamicKind = (kind: InteractableKind) =>
@@ -64,6 +70,7 @@ export const REACH: Record<InteractableKind, number> = {
   dog: 1.4,
   cat: 1.3,
   nest: 1.3,
+  fishfood: 1.2,
 };
 
 export interface Interactable {
@@ -135,7 +142,39 @@ export const NESTS: Interactable[] = COURTYARD_PROPS.flatMap((p) =>
   p.kind === 'nest' ? [p] : [],
 ).map((p, i) => ({ id: `nest:${i}`, kind: 'nest' as const, x: p.x, z: p.z, r: 0 }));
 
-const STATIC: Interactable[] = [...SEATS, ...LANTERNS, ...TREES, ...NESTS];
+export const FISH_FOOD_SACKS: Interactable[] = COURTYARD_PROPS.flatMap((p) =>
+  p.kind === 'fishfood' ? [p] : [],
+).map((p, i) => ({ id: `fishfood:${i}`, kind: 'fishfood' as const, x: p.x, z: p.z, r: 0 }));
+
+const STATIC: Interactable[] = [...SEATS, ...LANTERNS, ...TREES, ...NESTS, ...FISH_FOOD_SACKS];
+
+type PondProp = Extract<Prop, { kind: 'pond' }>;
+const pond = COURTYARD_PROPS.find((p): p is PondProp => p.kind === 'pond');
+
+/** The open water of the lotus pond (inside the stone rim). */
+export const POND_WATER = pond
+  ? {
+      minX: pond.x - pond.w / 2,
+      maxX: pond.x + pond.w / 2,
+      minZ: pond.z - pond.d / 2,
+      maxZ: pond.z + pond.d / 2,
+    }
+  : { minX: 0, maxX: 0, minZ: 0, maxZ: 0 };
+
+/** How far `p` is from the water's edge (0 when over the water). */
+export function distanceToWater(p: Vec2): number {
+  const dx = Math.max(POND_WATER.minX - p.x, 0, p.x - POND_WATER.maxX);
+  const dz = Math.max(POND_WATER.minZ - p.z, 0, p.z - POND_WATER.maxZ);
+  return Math.hypot(dx, dz);
+}
+
+/** The point on the water (kept `margin` inside the rim) nearest to `p`. */
+export function clampToWater(p: Vec2, margin = 0.5): Vec2 {
+  return {
+    x: Math.min(Math.max(p.x, POND_WATER.minX + margin), POND_WATER.maxX - margin),
+    z: Math.min(Math.max(p.z, POND_WATER.minZ + margin), POND_WATER.maxZ - margin),
+  };
+}
 const BY_ID = new Map(STATIC.map((i) => [i.id, i]));
 
 export const interactableById = (id: string) => BY_ID.get(id);
@@ -164,7 +203,7 @@ export function nearestInteractable(p: Vec2, extra: Iterable<Interactable> = [])
     // Small things win ties: an apple at the foot of a tree, or the cat on a seat, is what
     // you meant.
     const big = thing.kind === 'seat' || thing.kind === 'lantern' || thing.kind === 'tree';
-    const score = d - (big || thing.kind === 'nest' ? 0 : 0.6);
+    const score = d - (big || thing.kind === 'nest' || thing.kind === 'fishfood' ? 0 : 0.6);
     if (!best || score < best.d) best = { thing, d: score };
   };
   for (const thing of STATIC) consider(thing);
