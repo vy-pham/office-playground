@@ -54,8 +54,11 @@ export interface CharacterMotion {
 }
 
 type Limbs = {
+  /** Hips and knees, shoulders and elbows (left, right). */
   legs: Array<Group | null>;
+  knees: Array<Group | null>;
   arms: Array<Group | null>;
+  elbows: Array<Group | null>;
   leaf: Group | null;
   apple: Group | null;
   stick: Group | null;
@@ -82,7 +85,9 @@ export function CharacterModel({
   const body = useRef<Group>(null);
   const limbs = useRef<Limbs>({
     legs: [null, null],
+    knees: [null, null],
     arms: [null, null],
+    elbows: [null, null],
     leaf: null,
     apple: null,
     stick: null,
@@ -129,8 +134,14 @@ export function CharacterModel({
     const action = m?.action;
     const pose = action ? poseAt(action.kind, performance.now() / 1000 - action.start) : REST_POSE;
 
-    if (legL) legL.rotation.x = mix(swing, -1.4, s) + pose.legL;
-    if (legR) legR.rotation.x = mix(-swing, -1.4, s) + pose.legR;
+    // Hips: swing when walking; seated, thighs level on the seat.
+    if (legL) legL.rotation.x = mix(swing, -1.5, s) + pose.legL;
+    if (legR) legR.rotation.x = mix(-swing, -1.5, s) + pose.legR;
+    // Knees: bend as each foot comes forward off the ground; seated, shins hang down.
+    const [kneeL, kneeR] = limbs.current.knees;
+    const lift = (phase: number) => Math.max(0, Math.sin(phase)) * 0.8 * w.amount;
+    if (kneeL) kneeL.rotation.x = mix(lift(w.phase + 0.6), 1.45, s) + pose.kneeL;
+    if (kneeR) kneeR.rotation.x = mix(lift(w.phase + Math.PI + 0.6), 1.45, s) + pose.kneeR;
     // Status animation: only standing still or sitting, hands free, nothing else playing.
     const still = speed < 0.15 && !action && !m?.carry;
     moodBlend.current += ((m?.mood && still ? 1 : 0) - moodBlend.current) * Math.min(1, delta * 4);
@@ -138,10 +149,13 @@ export function CharacterModel({
     const mood = m?.mood && k > 0.01 ? moodPose(m.mood, t, s > 0.5) : null;
     const shown = (on: boolean | undefined) => !!mood && !!on && k > 0.5;
 
-    // A cat is held in both arms, which then do not swing.
+    // A cat is cradled in both arms (elbows bent), which then do not swing.
     const cat = m?.carry === 'cat' && !action;
+    const [elbowL, elbowR] = limbs.current.elbows;
+    // Relaxed elbows: a slight bend, more while walking; on the lap when seated.
+    const relaxed = -0.12 - 0.3 * w.amount;
     if (armL) {
-      if (cat) armL.rotation.set(-1.0, 0, 0.55);
+      if (cat) armL.rotation.set(-0.7, 0, 0.5);
       else {
         const x = mix(-swing * 0.8, -0.35, s) + pose.armL[0];
         armL.rotation.set(
@@ -151,8 +165,12 @@ export function CharacterModel({
         );
       }
     }
+    if (elbowL) {
+      const x = cat ? -0.95 : mix(relaxed, -0.7, s) + pose.elbowL;
+      elbowL.rotation.x = mood && !cat ? mix(x, mood.elbowL, k) : x;
+    }
     if (armR) {
-      if (cat) armR.rotation.set(-1.0, 0, -0.55);
+      if (cat) armR.rotation.set(-0.7, 0, -0.5);
       else {
         const x = mix(swing * 0.8, -0.35, s) + pose.armR[0];
         armR.rotation.set(
@@ -162,13 +180,26 @@ export function CharacterModel({
         );
       }
     }
+    if (elbowR) {
+      const x = cat ? -0.95 : mix(relaxed, -0.7, s) + pose.elbowR;
+      elbowR.rotation.x = mood && !cat ? mix(x, mood.elbowR, k) : x;
+    }
+    // Things in the right hand that must stay upright however the arm bends (a cup), or
+    // face the eyes (a phone): undo the shoulder + elbow pitch.
+    const handPitch = (armR?.rotation.x ?? 0) + (elbowR?.rotation.x ?? 0);
     if (head.current) {
       head.current.rotation.x = mood ? mood.head[0] * k : 0;
       head.current.rotation.z = mood ? mood.head[1] * k : 0;
     }
     const L = limbs.current;
-    if (L.phone) L.phone.visible = shown(mood?.phone);
-    if (L.cup) L.cup.visible = shown(mood?.cup);
+    if (L.phone) {
+      L.phone.visible = shown(mood?.phone);
+      L.phone.rotation.x = -handPitch + 1.07;
+    }
+    if (L.cup) {
+      L.cup.visible = shown(mood?.cup);
+      L.cup.rotation.x = -handPitch;
+    }
     if (L.steam) {
       L.steam.visible = shown(mood?.cup) && !mood?.sipping;
       L.steam.children.forEach((puff, i) => {
@@ -314,10 +345,22 @@ function Outfit({
             limbs.current.legs[i] = g;
           }}
         >
-          <mesh position={[0, -0.2, 0]}>
-            <capsuleGeometry args={[0.1, 0.2, 4, 10]} />
+          {/* Thigh, then the shin hinged at the knee. */}
+          <mesh position={[0, -0.1, 0]}>
+            <capsuleGeometry args={[0.1, 0.06, 4, 10]} />
             <Mat color={trousers} />
           </mesh>
+          <group
+            position={[0, -0.2, 0]}
+            ref={(g) => {
+              limbs.current.knees[i] = g;
+            }}
+          >
+            <mesh position={[0, -0.1, 0]}>
+              <capsuleGeometry args={[0.095, 0.06, 4, 10]} />
+              <Mat color={trousers} />
+            </mesh>
+          </group>
         </group>
       ))}
     </>
@@ -395,15 +438,32 @@ function Arms({ skin, sleeve, limbs }: { skin: string; sleeve: string; limbs: Re
             limbs.current.arms[i] = g;
           }}
         >
-          <mesh position={[side * 0.02, -0.12, 0]} rotation={[0, 0, side * 0.18]}>
-            <capsuleGeometry args={[0.07, 0.24, 4, 10]} />
+          {/* Upper arm, then the forearm and hand hinged at the elbow. */}
+          <mesh position={[side * 0.015, -0.085, 0]} rotation={[0, 0, side * 0.18]}>
+            <capsuleGeometry args={[0.07, 0.08, 4, 10]} />
             <Mat color={sleeve} />
           </mesh>
-          <mesh position={[side * 0.055, -0.32, 0.01]}>
-            <sphereGeometry args={[0.064, 12, 10]} />
-            <Mat color={skin} flat={false} />
-          </mesh>
-          {side === 1 && <HeldItems limbs={limbs} />}
+          <group
+            position={[side * 0.03, -0.17, 0]}
+            ref={(g) => {
+              limbs.current.elbows[i] = g;
+            }}
+          >
+            <mesh position={[side * 0.012, -0.065, 0]} rotation={[0, 0, side * 0.18]}>
+              <capsuleGeometry args={[0.066, 0.07, 4, 10]} />
+              <Mat color={sleeve} />
+            </mesh>
+            <mesh position={[side * 0.025, -0.15, 0.01]}>
+              <sphereGeometry args={[0.064, 12, 10]} />
+              <Mat color={skin} flat={false} />
+            </mesh>
+            {/* Held things were placed relative to the shoulder; shift them to the elbow. */}
+            {side === 1 && (
+              <group position={[-0.03, 0.17, 0]}>
+                <HeldItems limbs={limbs} />
+              </group>
+            )}
+          </group>
         </group>
       ))}
     </>
