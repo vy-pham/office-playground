@@ -18,11 +18,19 @@ import { Sky } from './sky/Sky';
 import { WorldLabels } from './WorldLabels';
 
 /** The main courtyard: 3D scene, your character, and the HUD on top. */
-export default function World({ user, character }: { user: UserView; character: Character }) {
+export default function World({
+  room,
+  user,
+  character,
+}: {
+  room: string;
+  user: UserView;
+  character: Character;
+}) {
   const [editing, setEditing] = useState(false);
 
   useEffect(() => bindKeyboard(), []);
-  useEffect(() => connectPresence(), []);
+  useEffect(() => connectPresence(room), [room]);
   useEffect(() => {
     input.enabled = !editing;
   }, [editing]);
@@ -52,7 +60,7 @@ export default function World({ user, character }: { user: UserView; character: 
       </Canvas>
 
       <WorldLabels selfName={user.displayName ?? ''} />
-      <Hud user={user} character={character} onEditCharacter={() => setEditing(true)} />
+      <Hud room={room} user={user} character={character} onEditCharacter={() => setEditing(true)} />
 
       {editing && (
         <Suspense fallback={null}>

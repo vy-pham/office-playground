@@ -32,6 +32,10 @@ export const CLOSE_CODES = {
   unauthorized: 4401,
   /** No `hello` in time. */
   helloTimeout: 4408,
+  /** Not a member of that room (join it over REST first). */
+  forbidden: 4403,
+  /** The room does not exist (any more). */
+  roomGone: 4404,
 } as const;
 
 const coord = z.number().min(-1000).max(1000);
@@ -43,6 +47,8 @@ export const ClientMessageSchema = z.discriminatedUnion('t', [
     token: z.string().min(1).max(4096),
     /** Where the client already is (after a reconnect). Omitted on a fresh page load. */
     at: PoseSchema.optional(),
+    /** Which room (the main courtyard when omitted). Entry is checked against membership. */
+    room: z.string().min(1).max(40).optional(),
   }),
   PoseSchema.extend({ t: z.literal('move'), speed: z.number().min(0).max(50) }),
   z.object({ t: z.literal('say'), text: z.string().trim().min(1).max(CHAT_MAX_LENGTH) }),
@@ -109,6 +115,7 @@ export type ActionError = 'RATE_LIMITED' | 'SEAT_TAKEN' | 'TOO_FAR' | 'GONE';
 export type ServerMessage =
   | {
       t: 'welcome';
+      room: string;
       you: PlayerView;
       players: PlayerView[];
       chat: ChatMessage[];

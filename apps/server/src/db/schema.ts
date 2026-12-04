@@ -1,6 +1,15 @@
 import type { Character } from '@playground/shared';
 import { sql } from 'drizzle-orm';
-import { index, integer, jsonb, pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core';
+import {
+  index,
+  integer,
+  jsonb,
+  pgTable,
+  primaryKey,
+  text,
+  timestamp,
+  uuid,
+} from 'drizzle-orm/pg-core';
 
 const timestamptz = (name: string) => timestamp(name, { withTimezone: true, mode: 'date' });
 
@@ -56,4 +65,40 @@ export const characters = pgTable('characters', {
   updatedAt: timestamptz('updated_at').notNull().defaultNow(),
 });
 
+/** Private copies of the courtyard. The id is chosen by the owner and goes in links. */
+export const rooms = pgTable(
+  'rooms',
+  {
+    id: text('id').primaryKey(),
+    ownerId: uuid('owner_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    /** scrypt, see lib/password.ts. */
+    passwordHash: text('password_hash').notNull(),
+    /** Random code in shared links: whoever has it can enter without the password. */
+    inviteCode: text('invite_code').notNull(),
+    createdAt: timestamptz('created_at').notNull().defaultNow(),
+  },
+  (t) => [index('rooms_owner_idx').on(t.ownerId)],
+);
+
+/** Who has been let into a room (by password or link): they come back without asking. */
+export const roomMembers = pgTable(
+  'room_members',
+  {
+    roomId: text('room_id')
+      .notNull()
+      .references(() => rooms.id, { onDelete: 'cascade' }),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    joinedAt: timestamptz('joined_at').notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.roomId, t.userId] }),
+    index('room_members_user_idx').on(t.userId),
+  ],
+);
+
 export type User = typeof users.$inferSelect;
+export type Room = typeof rooms.$inferSelect;

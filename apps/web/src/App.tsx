@@ -1,16 +1,18 @@
-import { lazy, Suspense, useEffect } from 'react';
+import { Suspense, useEffect } from 'react';
 import { Backdrop } from './components/Backdrop';
 import { LanguageSwitch } from './components/LanguageSwitch';
 import { Glass } from './components/ui';
 import { ChooseName } from './features/auth/ChooseName';
 import { SignIn } from './features/auth/SignIn';
 import { CharacterEditor } from './features/character/lazy';
+import { RoomGate } from './features/rooms/RoomGate';
 import { useLocale, useT } from './i18n';
 import { bootSession, useSession } from './stores/session';
 
-const World = lazy(() => import('./features/world/World'));
-
-/** Signed out → sign in → pick a name → create a character → the courtyard. */
+/**
+ * Signed out → sign in → pick a name → create a character → the courtyard (or the room in
+ * the address bar; a shared link survives signing in because the address is kept).
+ */
 export function App() {
   const t = useT();
   const { status, user } = useSession();
@@ -28,9 +30,7 @@ export function App() {
     return (
       <>
         <Backdrop />
-        <Suspense fallback={<Centered>{t('world.loading')}</Centered>}>
-          <World user={user} character={user.character} />
-        </Suspense>
+        <RoomGate user={user} loading={<Centered>{t('world.loading')}</Centered>} />
       </>
     );
   }

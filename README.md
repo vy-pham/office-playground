@@ -2,7 +2,7 @@
 
 Không gian 3D low-poly trên trình duyệt (và app mobile) cho đồng nghiệp làm việc remote: tạo nhân vật, đi dạo trong khu vườn, ngồi uống trà, câu cá, trò chuyện.
 
-Hiện có: **đăng nhập / đăng ký bằng mã gửi qua email**, đặt tên hiển thị, **tạo nhân vật 3D** (da, mắt, lông mày, miệng, râu, tóc, trang phục, phụ kiện), **đi dạo trong sân chính** (click chuột trái để đi tới, tự tìm đường; giữ chuột phải để xoay/ngẩng camera; WASD / phím mũi tên, Shift chạy; chạm hoặc joystick trên điện thoại), **ngày/đêm theo giờ thật**, **nhiều người cùng lúc** (thấy nhau đi lại, chat và bong bóng lời nói, danh sách People), **tương tác với đồ vật** (ngồi ghế đá, bật/tắt đèn, ôm cây, nhặt lá, đá cây rơi táo), song ngữ VI/EN. Lộ trình các phần tiếp theo ở [docs/roadmap.md](docs/roadmap.md).
+Hiện có: **đăng nhập / đăng ký bằng mã gửi qua email**, đặt tên hiển thị, **tạo nhân vật 3D** (da, mắt, lông mày, miệng, râu, tóc, trang phục, phụ kiện), **đi dạo trong sân chính** (click chuột trái để đi tới, tự tìm đường; giữ chuột phải để xoay/ngẩng camera; WASD / phím mũi tên, Shift chạy; chạm hoặc joystick trên điện thoại), **ngày/đêm theo giờ thật**, **nhiều người cùng lúc** (thấy nhau đi lại, chat và bong bóng lời nói, danh sách People), **tương tác với đồ vật** (ngồi ghế đá, bật/tắt đèn, ôm cây, nhặt lá, đá cây rơi táo), **phòng riêng** có mật khẩu và link mời, song ngữ VI/EN. Lộ trình các phần tiếp theo ở [docs/roadmap.md](docs/roadmap.md).
 
 ## Cấu trúc
 
@@ -74,7 +74,8 @@ Migration tự chạy khi server khởi động.
 4. `POST /auth/refresh { refreshToken }`: lấy cặp token mới, token cũ bị vô hiệu. Nếu một refresh token đã bị xoay mà vẫn được dùng lại, server thu hồi mọi phiên của user đó.
 5. `POST /auth/logout { refreshToken }`.
 6. `GET /me`, `PATCH /me { displayName?, locale? }`, `PUT /me/character { character }`.
-7. Realtime: mở WebSocket tới `/ws` rồi gửi `{ t: 'hello', token }` trong 5 giây. Giao thức nằm ở `packages/shared/src/realtime.ts`.
+7. Phòng: `GET /rooms`, `POST /rooms { id, password }`, `POST /rooms/:id/join { password? | invite? }`, `GET /rooms/:id/invite`, `DELETE /rooms/:id`. Mật khẩu phòng lưu dạng scrypt; ai đã vào một lần (bằng mật khẩu hoặc link) thành thành viên.
+8. Realtime: mở WebSocket tới `/ws` rồi gửi `{ t: 'hello', token, room? }` trong 5 giây (phòng khác sân chính phải là thành viên). Giao thức nằm ở `packages/shared/src/realtime.ts`.
 
 Mã đăng nhập được lưu dạng HMAC, refresh token dạng SHA-256. Web giữ access token trong bộ nhớ và refresh token trong localStorage; app mobile sẽ dùng Keychain/Keystore qua interface `TokenStorage`.
 

@@ -8,6 +8,10 @@ export const ERROR_CODES = [
   'CODE_INVALID',
   'CODE_EXPIRED',
   'RESEND_TOO_SOON',
+  'ROOM_EXISTS',
+  'ROOM_LIMIT',
+  'PASSWORD_REQUIRED',
+  'WRONG_PASSWORD',
   'INTERNAL',
 ] as const;
 

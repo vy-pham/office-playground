@@ -24,7 +24,14 @@ import { removeAnchor } from './labels';
  * frame loop. The zustand store only holds what the UI lists (names, looks, chat).
  */
 
-export type PresenceStatus = 'connecting' | 'online' | 'reconnecting' | 'replaced' | 'offline';
+export type PresenceStatus =
+  | 'connecting'
+  | 'online'
+  | 'reconnecting'
+  | 'replaced'
+  /** The room was deleted, or we may not enter it. */
+  | 'roomGone'
+  | 'offline';
 
 export interface Bubble {
   id: string;
@@ -101,6 +108,13 @@ const remoteFrom = (p: PlayerView): Remote => ({
 
 let socket: WebSocket | null = null;
 let running = false;
+let roomId = 'main';
+/**
+ * Bumped by every connect/disconnect. An open() still waiting for a token when the room
+ * changes (or StrictMode remounts) sees a newer generation and gives up, so two sockets
+ * never race for the same account.
+ */
+let generation = 0;
 let attempt = 0;
 let retryTimer: ReturnType<typeof setTimeout> | undefined;
 /** Welcomed at least once since the page loaded: a reconnect keeps our current position. */
@@ -115,13 +129,16 @@ function socketUrl(): string {
 }
 
 /** Connects (and keeps reconnecting) until the returned function is called. */
-export function connectPresence(): () => void {
+export function connectPresence(room: string): () => void {
+  roomId = room;
   running = true;
+  generation += 1;
   attempt = 0;
   welcomed = false;
   void open();
   return () => {
     running = false;
+    generation += 1;
     clearTimeout(retryTimer);
     socket?.close(1000);
     socket = null;
@@ -133,6 +150,7 @@ export function connectPresence(): () => void {
 export function reclaimPresence() {
   if (!running) return;
   attempt = 0;
+  generation += 1;
   void open();
 }
 
@@ -144,9 +162,10 @@ function reset(status: PresenceStatus) {
 
 async function open() {
   clearTimeout(retryTimer);
+  const mine = generation;
   usePresence.setState({ status: welcomed ? 'reconnecting' : 'connecting' });
   const token = await api.validAccessToken();
-  if (!running) return;
+  if (!running || mine !== generation) return;
   if (!token) {
     // Signed out (the app leaves the world) or offline: try again later.
     retry();
@@ -157,7 +176,7 @@ async function open() {
   socket = ws;
   ws.onopen = () => {
     const at = welcomed ? { x: player.x, z: player.z, facing: player.facing } : undefined;
-    ws.send(JSON.stringify({ t: 'hello', token, at }));
+    ws.send(JSON.stringify({ t: 'hello', token, at, room: roomId }));
   };
   ws.onmessage = (e) => {
     if (socket !== ws) return;
@@ -173,6 +192,10 @@ async function open() {
     if (!running) return;
     if (e.code === CLOSE_CODES.replaced) {
       reset('replaced');
+      return;
+    }
+    if (e.code === CLOSE_CODES.roomGone || e.code === CLOSE_CODES.forbidden) {
+      reset('roomGone');
       return;
     }
     reset('reconnecting');

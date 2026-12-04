@@ -1,5 +1,6 @@
 import {
   type Character,
+  MAIN_ROOM,
   moonIllumination,
   moonPhaseName,
   sunTimes,
@@ -12,6 +13,8 @@ import { useLocale, useT } from '../../i18n';
 import type { MessageKey } from '../../i18n/messages';
 import { APP_NAME } from '../../lib/config';
 import { api } from '../../stores/session';
+import { RoomsPanel, SharePanel, toggleRoomsUi, useRoomsUi } from '../rooms/RoomsPanel';
+import { navigate } from '../rooms/route';
 import { ActionPrompt, Toast } from './ActionPrompt';
 import { ChatPanel, useChatHotkey } from './ChatPanel';
 import { useWorldUi } from './input';
@@ -25,10 +28,12 @@ const coarsePointer = () =>
 
 /** Everything drawn over the 3D view. The layer ignores the pointer except on its panels. */
 export function Hud({
+  room,
   user,
   character,
   onEditCharacter,
 }: {
+  room: string;
   user: UserView;
   character: Character;
   onEditCharacter: () => void;
@@ -40,7 +45,9 @@ export function Hud({
   const unread = usePresence((s) => s.unread);
   const peopleCount = usePresence((s) => Object.keys(s.players).length + 1);
   const [peopleOpen, setPeopleOpen] = useState(false);
+  const roomsUi = useRoomsUi((s) => s.open);
   useChatHotkey();
+  const area = room === MAIN_ROOM ? t('world.area.courtyard') : t('rooms.named', { id: room });
 
   useEffect(() => {
     const mq = window.matchMedia('(pointer: coarse)');
@@ -52,24 +59,53 @@ export function Hud({
   return (
     <div className="pointer-events-none absolute inset-0 flex flex-col justify-between p-3 sm:p-5">
       <div className="flex flex-col-reverse items-start gap-3 sm:flex-row sm:justify-between">
-        <Greeting name={user.displayName ?? ''} />
-        <Glass className="pointer-events-auto flex items-center gap-2 self-end rounded-full p-1.5 sm:self-auto">
-          <LanguageSwitch />
-          <span className="mx-1 h-6 w-px bg-ink/10" />
-          <span
-            className="max-w-28 truncate px-2 font-medium text-sm sm:max-w-40"
-            title={user.email}
-          >
-            {user.displayName}
-          </span>
-          <button
-            type="button"
-            className="h-9 shrink-0 whitespace-nowrap rounded-full px-4 font-semibold text-muted-dark text-sm transition hover:bg-ink/5 hover:text-ink"
-            onClick={() => void api.signOut()}
-          >
-            {t('home.signOut')}
-          </button>
-        </Glass>
+        <Greeting name={user.displayName ?? ''} area={area} />
+        <div className="flex flex-col items-end gap-2 self-end sm:self-auto">
+          <Glass className="pointer-events-auto flex items-center gap-2 rounded-full p-1.5">
+            <button
+              type="button"
+              aria-pressed={roomsUi === 'rooms'}
+              onClick={() => toggleRoomsUi('rooms')}
+              className={`flex h-9 max-w-44 items-center gap-2 rounded-full px-3 font-semibold text-sm transition ${
+                roomsUi === 'rooms' ? 'bg-ink text-cream' : 'hover:bg-ink/5'
+              }`}
+            >
+              <RoomsIcon />
+              <span className="truncate">{area}</span>
+            </button>
+            {room !== MAIN_ROOM && (
+              <button
+                type="button"
+                aria-pressed={roomsUi === 'share'}
+                onClick={() => toggleRoomsUi('share')}
+                className={`flex h-9 items-center gap-1.5 whitespace-nowrap rounded-full px-3 font-semibold text-sm transition ${
+                  roomsUi === 'share' ? 'bg-ink text-cream' : 'hover:bg-ink/5'
+                }`}
+              >
+                <ShareIcon />
+                <span className="hidden sm:inline">{t('rooms.share')}</span>
+              </button>
+            )}
+            <span className="mx-1 h-6 w-px bg-ink/10" />
+            <LanguageSwitch />
+            <span className="mx-1 h-6 w-px bg-ink/10" />
+            <span
+              className="hidden max-w-40 truncate px-2 font-medium text-sm lg:block"
+              title={user.email}
+            >
+              {user.displayName}
+            </span>
+            <button
+              type="button"
+              className="h-9 shrink-0 whitespace-nowrap rounded-full px-4 font-semibold text-muted-dark text-sm transition hover:bg-ink/5 hover:text-ink"
+              onClick={() => void api.signOut()}
+            >
+              {t('home.signOut')}
+            </button>
+          </Glass>
+          {roomsUi === 'rooms' && <RoomsPanel />}
+          {roomsUi === 'share' && room !== MAIN_ROOM && <SharePanel room={room} />}
+        </div>
       </div>
 
       <div className="flex flex-col items-center gap-3">
@@ -173,6 +209,19 @@ function ConnectionNotice() {
   const t = useT();
   const status = usePresence((s) => s.status);
   if (status === 'online' || status === 'offline') return null;
+  if (status === 'roomGone') {
+    return (
+      <Glass
+        className="pointer-events-auto flex animate-rise items-center gap-3 py-2 pr-2 pl-5 text-sm"
+        role="status"
+      >
+        {t('rooms.gone')}
+        <Button variant="dark" className="h-9 px-4" onClick={() => navigate(MAIN_ROOM)}>
+          {t('rooms.backToMain')}
+        </Button>
+      </Glass>
+    );
+  }
   if (status === 'replaced') {
     return (
       <Glass
@@ -197,7 +246,7 @@ function ConnectionNotice() {
   );
 }
 
-function Greeting({ name }: { name: string }) {
+function Greeting({ name, area }: { name: string; area: string }) {
   const t = useT();
   const locale = useLocale((s) => s.locale);
   const now = useWorldClock();
@@ -230,7 +279,7 @@ function Greeting({ name }: { name: string }) {
         {t(greeting, { name })}
       </h1>
       <p className="mt-0.5 text-muted-dark text-sm">
-        <span className="capitalize">{date}</span> · {t('world.area.courtyard')}
+        <span className="capitalize">{date}</span> · {area}
       </p>
       <p className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-ink/80 text-sm">
         <span className="font-semibold text-ink tabular-nums">{hm(now)}</span>
@@ -270,6 +319,22 @@ const ICON = {
   strokeLinecap: 'round',
   strokeLinejoin: 'round',
 } as const;
+
+function RoomsIcon() {
+  return (
+    <svg aria-hidden {...ICON} className="size-4">
+      <path d="M3 10.5 12 4l9 6.5M5 9v11h14V9M10 20v-5h4v5" />
+    </svg>
+  );
+}
+
+function ShareIcon() {
+  return (
+    <svg aria-hidden {...ICON} className="size-4">
+      <path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1" />
+    </svg>
+  );
+}
 
 function ChatIcon() {
   return (

@@ -11,6 +11,8 @@ import type { Mailer } from './mail/mailer';
 import { authRoutes } from './modules/auth/auth.routes';
 import { AuthService } from './modules/auth/auth.service';
 import { TokenService } from './modules/auth/token.service';
+import { roomsRoutes } from './modules/rooms/rooms.routes';
+import { RoomsService } from './modules/rooms/rooms.service';
 import { loadUserView } from './modules/users/user-view';
 import { usersRoutes } from './modules/users/users.routes';
 import { RealtimeHub } from './realtime/hub';
@@ -66,7 +68,20 @@ export function createApp({
     res.json({ ok: true });
   });
   app.use(authRoutes(auth, authLimiter));
-  const realtime = new RealtimeHub({ tokens, loadUser: (id) => loadUserView(db, id) });
+  // The hub asks the rooms service who may enter; the service asks the hub who is online.
+  let rooms: RoomsService | null = null;
+  const realtime = new RealtimeHub({
+    tokens,
+    loadUser: (id) => loadUserView(db, id),
+    canEnter: async (userId, roomId) => (rooms ? rooms.canEnter(userId, roomId) : 'missing'),
+  });
+  rooms = new RoomsService({
+    db,
+    clock,
+    online: (id) => realtime.onlineIn(id),
+    closeRoom: (id) => realtime.closeRoom(id),
+  });
+  app.use(roomsRoutes(rooms, authenticate(tokens), authLimiter));
   app.use(
     usersRoutes(db, authenticate(tokens), clock, (userId) => void realtime.userChanged(userId)),
   );
