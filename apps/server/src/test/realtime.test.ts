@@ -1,0 +1,351 @@
+import {
+  ANIMALS,
+  type AuthResponse,
+  CLOSE_CODES,
+  DEFAULT_CHARACTER,
+  type Interactable,
+  LANTERNS,
+  SEATS,
+  type SeatSpot,
+  type ServerMessage,
+  STICK_SPOTS,
+  TREES,
+} from '@playground/shared';
+import request from 'supertest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import WebSocket from 'ws';
+import { startTestApp } from './helpers';
+
+type Msg<T extends ServerMessage['t']> = Extract<ServerMessage, { t: T }>;
+
+/** A test client that queues what the server sends and waits for specific messages. */
+class Peer {
+  readonly ws: WebSocket;
+  private readonly inbox: ServerMessage[] = [];
+  private waiters: Array<() => void> = [];
+  closed: Promise<{ code: number }>;
+
+  constructor(url: string) {
+    this.ws = new WebSocket(url);
+    this.ws.on('message', (data) => {
+      this.inbox.push(JSON.parse(data.toString()) as ServerMessage);
+      for (const w of this.waiters.splice(0)) w();
+    });
+    this.closed = new Promise((resolve) => this.ws.on('close', (code) => resolve({ code })));
+  }
+
+  opened() {
+    return new Promise<void>((resolve, reject) => {
+      if (this.ws.readyState === WebSocket.OPEN) resolve();
+      this.ws.once('open', () => resolve());
+      this.ws.once('error', reject);
+    });
+  }
+
+  send(msg: unknown) {
+    this.ws.send(JSON.stringify(msg));
+  }
+
+  /** The next message of type `t` (earlier messages of other types are dropped). */
+  async next<T extends ServerMessage['t']>(t: T, timeoutMs = 2000): Promise<Msg<T>> {
+    const deadline = Date.now() + timeoutMs;
+    for (;;) {
+      const i = this.inbox.findIndex((m) => m.t === t);
+      if (i >= 0) return this.inbox.splice(0, i + 1).at(-1) as Msg<T>;
+      const left = deadline - Date.now();
+      if (left <= 0) throw new Error(`no '${t}' message`);
+      await new Promise<void>((resolve) => {
+        const timer = setTimeout(resolve, left);
+        this.waiters.push(() => {
+          clearTimeout(timer);
+          resolve();
+        });
+      });
+    }
+  }
+
+  has(t: ServerMessage['t']) {
+    return this.inbox.some((m) => m.t === t);
+  }
+}
+
+let t: Awaited<ReturnType<typeof startTestApp>>;
+let url: string;
+let ana: AuthResponse;
+let binh: AuthResponse;
+const peers: Peer[] = [];
+
+const named = async (email: string, name: string) => {
+  const auth = await t.signIn(email);
+  await request(t.app)
+    .patch('/me')
+    .set('authorization', `Bearer ${auth.accessToken}`)
+    .send({ displayName: name })
+    .expect(200);
+  await request(t.app)
+    .put('/me/character')
+    .set('authorization', `Bearer ${auth.accessToken}`)
+    .send({ character: DEFAULT_CHARACTER })
+    .expect(200);
+  return auth;
+};
+
+const connect = async (auth: AuthResponse | null, extra: Record<string, unknown> = {}) => {
+  const peer = new Peer(url);
+  peers.push(peer);
+  await peer.opened();
+  if (auth) peer.send({ t: 'hello', token: auth.accessToken, ...extra });
+  return peer;
+};
+
+beforeEach(async () => {
+  t = await startTestApp();
+  url = await t.listen();
+  ana = await named('ana@example.com', 'Ana');
+  binh = await named('binh@example.com', 'Bình');
+});
+
+afterEach(async () => {
+  for (const p of peers.splice(0)) p.ws.terminate();
+  await t.close();
+});
+
+describe('realtime', () => {
+  it('welcomes with who is here, and tells others about arrivals and departures', async () => {
+    const a = await connect(ana);
+    const welcomeA = await a.next('welcome');
+    expect(welcomeA.you).toMatchObject({ name: 'Ana', character: DEFAULT_CHARACTER });
+    expect(welcomeA.players).toEqual([]);
+
+    const b = await connect(binh);
+    const welcomeB = await b.next('welcome');
+    expect(welcomeB.players.map((p) => p.name)).toEqual(['Ana']);
+    expect((await a.next('join')).player.name).toBe('Bình');
+
+    b.ws.close();
+    expect((await a.next('leave')).id).toBe(welcomeB.you.id);
+  });
+
+  it('spreads arrivals out instead of stacking them on the spawn point', async () => {
+    const a = await connect(ana);
+    const b = await connect(binh);
+    const pa = (await a.next('welcome')).you;
+    const pb = (await b.next('welcome')).you;
+    expect(Math.hypot(pa.x - pb.x, pa.z - pb.z)).toBeGreaterThan(0.8);
+  });
+
+  it('broadcasts moves, cutting short impossible jumps', async () => {
+    const a = await connect(ana);
+    const start = (await a.next('welcome')).you;
+    const b = await connect(binh);
+    await b.next('welcome');
+
+    a.send({ t: 'move', x: start.x + 0.3, z: start.z, facing: 1, speed: 3 });
+    let move = (await b.next('moves')).moves.find((m) => m[0] === start.id);
+    expect(move).toEqual([start.id, start.x + 0.3, start.z, 1, 3]);
+
+    // Across the courtyard in one step: not allowed.
+    a.send({ t: 'move', x: -15, z: -15, facing: 0, speed: 3 });
+    move = (await b.next('moves')).moves.find((m) => m[0] === start.id);
+    const jumped = Math.hypot((move?.[1] ?? 0) - start.x, (move?.[2] ?? 0) - start.z);
+    expect(jumped).toBeLessThan(3);
+  });
+
+  it('remembers where you were when you come back', async () => {
+    const a = await connect(ana);
+    const start = (await a.next('welcome')).you;
+    a.send({ t: 'move', x: start.x + 1, z: start.z - 1, facing: 0, speed: 0 });
+    await new Promise((r) => setTimeout(r, 50));
+    a.ws.close();
+    await a.closed;
+
+    const again = await connect(ana);
+    const you = (await again.next('welcome')).you;
+    expect([you.x, you.z]).toEqual([start.x + 1, start.z - 1]);
+  });
+
+  it('relays chat with the sender name, and keeps recent history for newcomers', async () => {
+    const a = await connect(ana);
+    await a.next('welcome');
+    a.send({ t: 'say', text: '  Chào   cả nhà!  ' });
+    const msg = (await a.next('chat')).message;
+    expect(msg).toMatchObject({ name: 'Ana', text: 'Chào cả nhà!' });
+
+    const b = await connect(binh);
+    expect((await b.next('welcome')).chat.map((m) => m.text)).toEqual(['Chào cả nhà!']);
+  });
+
+  it('rate-limits chat', async () => {
+    const a = await connect(ana);
+    await a.next('welcome');
+    for (let i = 0; i < 6; i++) a.send({ t: 'say', text: `hi ${i}` });
+    expect((await a.next('error')).code).toBe('RATE_LIMITED');
+  });
+
+  it('rejects a bad token', async () => {
+    const a = await connect(null);
+    a.send({ t: 'hello', token: 'nope' });
+    expect((await a.closed).code).toBe(CLOSE_CODES.unauthorized);
+  });
+
+  it('closes on malformed messages', async () => {
+    const a = await connect(ana);
+    await a.next('welcome');
+    a.ws.send('{not json');
+    expect((await a.closed).code).toBe(CLOSE_CODES.protocol);
+  });
+
+  it('a second connection for the same account replaces the first without a leave', async () => {
+    const b = await connect(binh);
+    await b.next('welcome');
+    const first = await connect(ana);
+    await first.next('welcome');
+    await b.next('join');
+
+    const second = await connect(ana);
+    await second.next('welcome');
+    expect((await first.closed).code).toBe(CLOSE_CODES.replaced);
+    await b.next('update');
+    expect(b.has('leave')).toBe(false);
+  });
+
+  it('shows a changed look or name to everyone', async () => {
+    const a = await connect(ana);
+    await a.next('welcome');
+    const b = await connect(binh);
+    await b.next('welcome');
+
+    await request(t.app)
+      .put('/me/character')
+      .set('authorization', `Bearer ${binh.accessToken}`)
+      .send({ character: { ...DEFAULT_CHARACTER, hairStyle: 'bun' } })
+      .expect(200);
+    const update = await a.next('update');
+    expect(update.player.character?.hairStyle).toBe('bun');
+
+    await request(t.app)
+      .patch('/me')
+      .set('authorization', `Bearer ${binh.accessToken}`)
+      .send({ displayName: 'Bình An' })
+      .expect(200);
+    expect((await a.next('update')).player.name).toBe('Bình An');
+  });
+});
+
+describe('things in the courtyard', () => {
+  const seat = SEATS[0] as SeatSpot;
+  const front = { x: seat.x + seat.normal.x * 0.8, z: seat.z + seat.normal.z * 0.8 };
+  const at = (p: { x: number; z: number }) => ({ at: { x: p.x, z: p.z, facing: 0 } });
+  const pause = (ms = 350) => new Promise((r) => setTimeout(r, ms));
+
+  it('sits, keeps others off the seat, and stands up beside the bench', async () => {
+    const a = await connect(ana, at(front));
+    const me = (await a.next('welcome')).you;
+    const b = await connect(binh, at({ x: front.x + 0.6, z: front.z }));
+    await b.next('welcome');
+
+    a.send({ t: 'act', id: seat.id, action: 'sit' });
+    const sat = (await b.next('update')).player;
+    expect(sat).toMatchObject({ id: me.id, seat: seat.id });
+    expect(Math.hypot(sat.x - seat.x, sat.z - seat.z)).toBeLessThan(0.2);
+
+    b.send({ t: 'act', id: seat.id, action: 'sit' });
+    expect((await b.next('error')).code).toBe('SEAT_TAKEN');
+
+    a.send({ t: 'stand' });
+    const stood = (await b.next('update')).player;
+    expect(stood.seat).toBeNull();
+    expect(Math.hypot(stood.x - front.x, stood.z - front.z)).toBeLessThan(0.05);
+
+    await pause();
+    b.send({ t: 'act', id: seat.id, action: 'sit' });
+    expect((await a.next('update')).player.seat).toBe(seat.id);
+  });
+
+  it('frees the seat when the sitter leaves', async () => {
+    const a = await connect(ana, at(front));
+    await a.next('welcome');
+    a.send({ t: 'act', id: seat.id, action: 'sit' });
+    await a.next('update');
+    a.ws.close();
+    await a.closed;
+    const b = await connect(binh, at(front));
+    await b.next('welcome');
+    b.send({ t: 'act', id: seat.id, action: 'sit' });
+    expect((await b.next('update')).player.seat).toBe(seat.id);
+  });
+
+  it('refuses things out of reach', async () => {
+    const a = await connect(ana);
+    await a.next('welcome');
+    a.send({ t: 'act', id: seat.id, action: 'sit' });
+    expect((await a.next('error')).code).toBe('TOO_FAR');
+  });
+
+  it('toggles a lantern for everyone, and newcomers see it', async () => {
+    const lantern = LANTERNS[0] as Interactable;
+    const a = await connect(ana, at({ x: lantern.x + 1, z: lantern.z }));
+    expect((await a.next('welcome')).world.lanterns[lantern.id]).toBe(true);
+    a.send({ t: 'act', id: lantern.id, action: 'toggle' });
+    expect(await a.next('lantern')).toMatchObject({ id: lantern.id, lit: false });
+
+    const b = await connect(binh);
+    expect((await b.next('welcome')).world.lanterns[lantern.id]).toBe(false);
+  });
+
+  it('a kick drops an apple (then the tree needs a rest); first to pick it up eats it', async () => {
+    const tree = TREES[0] as Interactable;
+    const a = await connect(ana, at({ x: tree.x + tree.r + 0.6, z: tree.z }));
+    const me = (await a.next('welcome')).you;
+    a.send({ t: 'act', id: tree.id, action: 'kick' });
+    const kick = await a.next('emote');
+    expect(kick).toMatchObject({ id: me.id, action: 'kick', target: tree.id });
+    const apple = kick.apple;
+    if (!apple) throw new Error('no apple');
+    expect(Math.hypot(apple.x - tree.x, apple.z - tree.z)).toBeLessThan(tree.r + 2);
+
+    await pause();
+    a.send({ t: 'act', id: tree.id, action: 'kick' });
+    expect((await a.next('emote')).apple).toBeUndefined();
+
+    const b = await connect(binh, at(apple));
+    expect((await b.next('welcome')).world.apples.map((x) => x.id)).toEqual([apple.id]);
+    b.send({ t: 'act', id: apple.id, action: 'pickApple' });
+    expect(await a.next('emote')).toMatchObject({ action: 'pickApple', target: apple.id });
+
+    await pause();
+    a.send({ t: 'act', id: apple.id, action: 'pickApple' });
+    expect((await a.next('error')).code).toBe('GONE');
+  });
+
+  it('shows the animals and sticks, which others see being picked up', async () => {
+    const spot = STICK_SPOTS[1] as { x: number; z: number };
+    const a = await connect(ana, at({ x: spot.x - 0.6, z: spot.z }));
+    const welcome = await a.next('welcome');
+    expect(welcome.world.animals.map((x) => x[0])).toEqual(ANIMALS.map((x) => x.id));
+    expect(welcome.world.sticks).toHaveLength(STICK_SPOTS.length);
+    // The animals are alive: updates keep coming.
+    await a.next('animals');
+
+    const b = await connect(binh);
+    await b.next('welcome');
+    a.send({ t: 'act', id: 'stick:1', action: 'pickStick' });
+    expect((await b.next('update')).player.holding).toBe('stick:1');
+    const sticks = await b.next('sticks');
+    expect(sticks.sticks.find((s) => s.id === 'stick:1')?.heldBy).toBe(welcome.you.id);
+  });
+
+  it('hugs and picks leaves facing the tree', async () => {
+    const tree = TREES[1] as Interactable;
+    const a = await connect(ana, at({ x: tree.x, z: tree.z + tree.r + 0.6 }));
+    await a.next('welcome');
+    a.send({ t: 'act', id: tree.id, action: 'hug' });
+    const hug = await a.next('emote');
+    expect(hug.action).toBe('hug');
+    // The tree is towards −z: facing π.
+    expect(Math.abs(Math.abs(hug.facing) - Math.PI)).toBeLessThan(0.05);
+    await pause();
+    a.send({ t: 'act', id: tree.id, action: 'pickLeaf' });
+    expect((await a.next('emote')).action).toBe('pickLeaf');
+  });
+});

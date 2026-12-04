@@ -1,0 +1,52 @@
+import { z } from 'zod';
+
+const csv = z
+  .string()
+  .default('')
+  .transform((s) =>
+    s
+      .split(',')
+      .map((v) => v.trim().toLowerCase())
+      .filter(Boolean),
+  );
+
+const DEV_JWT_SECRET = 'dev-only-secret-do-not-use-in-production!!';
+
+const EnvSchema = z
+  .object({
+    NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
+    PORT: z.coerce.number().int().default(4000),
+    APP_NAME: z.string().default('Office Playground'),
+    DATABASE_URL: z.string().optional(),
+    /** Where PGlite keeps its files when DATABASE_URL is unset. Unset = in memory. */
+    PGLITE_DIR: z.string().optional(),
+    JWT_SECRET: z.string().min(32).default(DEV_JWT_SECRET),
+    CORS_ORIGINS: csv,
+    SMTP_URL: z.string().optional(),
+    MAIL_FROM: z.string().default('Office Playground <no-reply@localhost>'),
+    ALLOWED_EMAIL_DOMAINS: csv,
+    TRUST_PROXY: z.coerce.number().int().default(0),
+  })
+  .superRefine((env, ctx) => {
+    if (env.NODE_ENV !== 'production') return;
+    if (env.JWT_SECRET === DEV_JWT_SECRET) {
+      ctx.addIssue({ code: 'custom', path: ['JWT_SECRET'], message: 'Set a real secret' });
+    }
+    if (!env.DATABASE_URL) {
+      ctx.addIssue({ code: 'custom', path: ['DATABASE_URL'], message: 'Required in production' });
+    }
+    if (!env.SMTP_URL) {
+      ctx.addIssue({ code: 'custom', path: ['SMTP_URL'], message: 'Required in production' });
+    }
+  });
+
+export type Env = z.infer<typeof EnvSchema>;
+
+/** Validates the environment. Fails fast on bad config. */
+export function loadEnv(source: Record<string, string | undefined> = process.env): Env {
+  const parsed = EnvSchema.safeParse(source);
+  if (!parsed.success) {
+    throw new Error(`Invalid environment:\n${z.prettifyError(parsed.error)}`);
+  }
+  return parsed.data;
+}

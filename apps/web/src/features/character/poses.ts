@@ -1,0 +1,245 @@
+import type { ActionId } from '@playground/shared';
+
+/**
+ * One-off character animations as functions of time: each returns joint angles to add on
+ * top of the walking/sitting pose. Angles in radians.
+ *
+ * - arm [x, z]: at the shoulder; x < 0 swings the arm forward/up, z turns it inwards
+ *   (left +, right −).
+ * - elbow: x < 0 folds the forearm forward/up.
+ * - leg: at the hip; x < 0 swings the thigh forward.
+ * - knee: x > 0 folds the shin back.
+ * - lean > 0 tips the body forward.
+ *
+ * The chibi's arms are short next to its big head: to bring a hand to the mouth the upper
+ * arm goes forward to about level and the elbow folds up.
+ */
+
+export type EmoteKind =
+  | 'hug'
+  | 'pickLeaf'
+  | 'kick'
+  | 'pickApple'
+  /** A quick bend to pick something up or put it down. */
+  | 'bend'
+  | 'throw'
+  | 'pet'
+  | 'shoo'
+  /** Sweeping a handful of seed out in front. */
+  | 'scatter';
+
+/** How long each plays (s). */
+export const EMOTE_SECONDS: Record<EmoteKind, number> = {
+  hug: 3,
+  pickLeaf: 4.5,
+  kick: 0.9,
+  pickApple: 3.2,
+  bend: 0.8,
+  throw: 0.7,
+  pet: 1.8,
+  shoo: 1.1,
+  scatter: 0.9,
+};
+
+/** Which animation an action plays. */
+export const ACTION_POSE: Partial<Record<ActionId, EmoteKind>> = {
+  hug: 'hug',
+  pickLeaf: 'pickLeaf',
+  kick: 'kick',
+  pickApple: 'pickApple',
+  pickStick: 'bend',
+  throwStick: 'throw',
+  petDog: 'pet',
+  pickCat: 'bend',
+  putCat: 'bend',
+  shooCat: 'shoo',
+  takeSeeds: 'bend',
+  throwSeeds: 'scatter',
+  takeFishFood: 'bend',
+  throwFishFood: 'scatter',
+};
+
+export interface Pose {
+  legL: number;
+  legR: number;
+  kneeL: number;
+  kneeR: number;
+  /** [x, z] */
+  armL: [number, number];
+  armR: [number, number];
+  elbowL: number;
+  elbowR: number;
+  rootY: number;
+  rootZ: number;
+  lean: number;
+  holding: 'leaf' | 'apple' | 'stick' | null;
+  appleScale: number;
+}
+
+export const REST_POSE: Pose = {
+  legL: 0,
+  legR: 0,
+  kneeL: 0,
+  kneeR: 0,
+  armL: [0, 0],
+  armR: [0, 0],
+  elbowL: 0,
+  elbowR: 0,
+  rootY: 0,
+  rootZ: 0,
+  lean: 0,
+  holding: null,
+  appleScale: 1,
+};
+
+const clamp01 = (x: number) => Math.min(1, Math.max(0, x));
+const smooth = (a: number, b: number, x: number) => {
+  const t = clamp01((x - a) / (b - a));
+  return t * t * (3 - 2 * t);
+};
+/** 0 → 1 over [a, b], holds, 1 → 0 over [c, d]. */
+const bell = (a: number, b: number, c: number, d: number, x: number) =>
+  smooth(a, b, x) * (1 - smooth(c, d, x));
+
+/** Bending down to the ground: hips back, knees bent, one hand reaching down. */
+const crouch = (k: number): Partial<Pose> => ({
+  armR: [-0.7 * k, 0],
+  elbowR: -0.2 * k,
+  armL: [-0.35 * k, 0],
+  elbowL: -0.4 * k,
+  legL: -0.35 * k,
+  legR: -0.35 * k,
+  kneeL: 0.7 * k,
+  kneeR: 0.7 * k,
+  rootY: -0.1 * k,
+  lean: 0.32 * k,
+});
+
+/** Hand up at the mouth (eating, drinking): upper arm level and forward, elbow folded. */
+export const HAND_TO_MOUTH = { arm: [-1.5, -0.5] as [number, number], elbow: -1.0 };
+/** Holding something at the chest: upper arm down, forearm level. */
+export const HAND_AT_CHEST = { arm: [-0.5, -0.25] as [number, number], elbow: -1.2 };
+
+export function poseAt(kind: EmoteKind, e: number): Pose {
+  const total = EMOTE_SECONDS[kind];
+  if (e < 0 || e > total) return REST_POSE;
+
+  switch (kind) {
+    case 'hug': {
+      // Step in and wrap both arms around the trunk, elbows rounded; sway a little.
+      const k = bell(0, 0.35, total - 0.4, total, e);
+      const sway = Math.sin(e * 3) * 0.04 * k;
+      return {
+        ...REST_POSE,
+        armL: [-1.3 * k, 0.55 * k],
+        armR: [-1.3 * k, -0.55 * k],
+        elbowL: -0.6 * k,
+        elbowR: -0.6 * k,
+        rootZ: 0.3 * k,
+        lean: 0.1 * k + sway,
+      };
+    }
+    case 'pickLeaf': {
+      // Crouch and pick it up, then stand and hold it up beside the face to look at it.
+      const bend = bell(0.05, 0.45, 0.7, 1.05, e);
+      const raise = bell(0.9, 1.3, total - 0.5, total, e);
+      const turn = Math.sin(e * 4) * 0.12 * raise;
+      const c = crouch(bend);
+      return {
+        ...REST_POSE,
+        ...c,
+        armR: [(c.armR?.[0] ?? 0) - 1.3 * raise, 0.35 * raise],
+        elbowR: (c.elbowR ?? 0) + (-1.3 + turn) * raise,
+        holding: e > 0.5 && e < total - 0.3 ? 'leaf' : null,
+      };
+    }
+    case 'kick': {
+      // Knee up (wind-up), snap the shin through, put the foot back down; arms out.
+      const lift = e < 0.25 ? smooth(0, 0.25, e) : 1 - smooth(0.25, 0.5, e);
+      const swingThrough = e < 0.25 ? 0 : bell(0.25, 0.42, 0.5, 0.9, e);
+      const k = bell(0, 0.2, 0.6, 0.9, e);
+      return {
+        ...REST_POSE,
+        legR: -0.6 * lift - 0.9 * swingThrough,
+        kneeR: 1.3 * lift,
+        armL: [-0.5 * k, -0.6 * k],
+        armR: [-0.5 * k, 0.6 * k],
+        elbowL: -0.3 * k,
+        elbowR: -0.3 * k,
+        lean: -0.12 * k,
+      };
+    }
+    case 'bend': {
+      return { ...REST_POSE, ...crouch(bell(0, 0.3, 0.45, total, e)) };
+    }
+    case 'throw': {
+      // Arm cocked behind the head (elbow bent), then whipped forward and straightened.
+      const back = smooth(0, 0.2, e) * (1 - smooth(0.2, 0.35, e));
+      const forward = smooth(0.2, 0.35, e) * (1 - smooth(0.45, total, e));
+      return {
+        ...REST_POSE,
+        armR: [-2.7 * back - 1.3 * forward, 0],
+        elbowR: -1.2 * back - 0.1 * forward,
+        armL: [-0.4 * forward, 0],
+        elbowL: -0.5 * forward,
+        lean: -0.1 * back + 0.15 * forward,
+        holding: e < 0.3 ? 'stick' : null,
+      };
+    }
+    case 'pet': {
+      // Crouch a little and pat: the forearm pats from the elbow.
+      const k = bell(0, 0.3, total - 0.3, total, e);
+      const pat = Math.sin(e * 12) * 0.25 * k;
+      return {
+        ...REST_POSE,
+        armR: [-0.9 * k, -0.1 * k],
+        elbowR: (-0.3 + pat) * k,
+        legL: -0.2 * k,
+        legR: -0.2 * k,
+        kneeL: 0.4 * k,
+        kneeR: 0.4 * k,
+        rootY: -0.06 * k,
+        lean: 0.3 * k,
+      };
+    }
+    case 'shoo': {
+      // Both hands flap forwards from the elbows: "go on, off you go".
+      const k = bell(0, 0.15, total - 0.2, total, e);
+      const flap = Math.sin(e * 16) * 0.45 * k;
+      return {
+        ...REST_POSE,
+        armL: [-0.9 * k, 0],
+        armR: [-0.9 * k, 0],
+        elbowL: (-0.6 + flap) * k,
+        elbowR: (-0.6 - flap) * k,
+        lean: 0.05 * k,
+      };
+    }
+    case 'scatter': {
+      // A low underarm sweep, the hand opening at the front.
+      const k = bell(0, 0.15, 0.6, total, e);
+      const sweep = smooth(0.1, 0.45, e);
+      return {
+        ...REST_POSE,
+        armR: [(0.5 - 1.7 * sweep) * k, -0.3 * k],
+        elbowR: -0.5 * (1 - sweep) * k,
+        lean: 0.12 * k,
+      };
+    }
+    case 'pickApple': {
+      // Crouch to pick it up, then eat it: hand to the mouth, chewing, apple getting smaller.
+      const bend = bell(0.05, 0.35, 0.5, 0.75, e);
+      const eat = bell(0.7, 1.0, total - 0.35, total, e);
+      const chew = Math.sin(e * 14) * 0.08 * smooth(1.0, 1.2, e) * eat;
+      const c = crouch(bend);
+      return {
+        ...REST_POSE,
+        ...c,
+        armR: [(c.armR?.[0] ?? 0) + HAND_TO_MOUTH.arm[0] * eat, HAND_TO_MOUTH.arm[1] * eat],
+        elbowR: (c.elbowR ?? 0) + (HAND_TO_MOUTH.elbow + chew) * eat,
+        holding: e > 0.3 && e < total - 0.25 ? 'apple' : null,
+        appleScale: 1 - 0.55 * smooth(1.2, total - 0.4, e),
+      };
+    }
+  }
+}

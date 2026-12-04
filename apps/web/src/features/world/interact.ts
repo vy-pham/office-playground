@@ -1,0 +1,96 @@
+import {
+  ACTIONS,
+  type ActionId,
+  appleThing,
+  approachPoint,
+  FISH_FOOD,
+  type Interactable,
+  inReach,
+  interactableById,
+  SEEDS,
+} from '@playground/shared';
+import { goTo, player, route } from './input';
+import { act, animals, apples, standUp, sticks } from './presence';
+
+/**
+ * Things that come and go or move: apples and sticks on the ground, the dog, cats that
+ * nobody is carrying. (Static things are in the shared layout.)
+ */
+export function* dynamicThings(): Generator<Interactable> {
+  for (const a of apples.values()) yield appleThing(a);
+  for (const s of sticks.values()) {
+    if (!s.heldBy) yield { id: s.id, kind: 'stick', x: s.x, z: s.z, r: 0 };
+  }
+  for (const [id, a] of animals) {
+    if (id.startsWith('dog:')) yield { id, kind: 'dog', x: a.x, z: a.z, r: 0 };
+    else if (id.startsWith('cat:') && a.state !== 'carried') {
+      yield { id, kind: 'cat', x: a.x, z: a.z, r: 0 };
+    }
+  }
+}
+
+/** A thing by id: static (seats, lanterns, trees) or one that comes and goes. */
+export function thingById(id: string): Interactable | undefined {
+  const apple = apples.get(id);
+  if (apple) return appleThing(apple);
+  if (sticks.has(id) || animals.has(id)) {
+    for (const t of dynamicThings()) if (t.id === id) return t;
+    return undefined;
+  }
+  return interactableById(id);
+}
+
+/** What the local player can do with what is in their hands. */
+export const heldAction = (): ActionId | null =>
+  player.holding === SEEDS
+    ? 'throwSeeds'
+    : player.holding === FISH_FOOD
+      ? 'throwFishFood'
+      : player.holding?.startsWith('stick:')
+        ? 'throwStick'
+        : player.holding?.startsWith('cat:')
+          ? 'putCat'
+          : null;
+
+/**
+ * Use a thing: right away if it is within reach, otherwise walk over and do it on arrival.
+ * Without an `action`, things with one obvious action do it (sit, toggle, pick up, pet);
+ * trees and cats are just walked up to (the prompt then offers the choices).
+ */
+export function interactWith(id: string, action?: ActionId) {
+  const thing = thingById(id);
+  if (!thing) return;
+  if (player.seat === id) {
+    standUp();
+    return;
+  }
+  const chosen =
+    action ?? (thing.kind === 'tree' || thing.kind === 'cat' ? undefined : ACTIONS[thing.kind][0]);
+  if (!player.seat && chosen && inReach(player, thing)) {
+    act(id, chosen);
+    return;
+  }
+  // Seated: Player stands up first, then follows this route.
+  if (goTo(approachPoint(thing, player)) && chosen) route.onArrive = { id, action: chosen };
+}
+
+/** Throw the stick / put the cat down. */
+export function actOnHeld() {
+  const action = heldAction();
+  if (action && player.holding) act(player.holding, action);
+}
+
+/** Arrived (or gave up) at the end of a route: do what the click asked for, if close enough. */
+export function arrive(
+  then: { id: string; action: ActionId } | null,
+  at: { x: number; z: number },
+) {
+  if (!then) return;
+  const thing = thingById(then.id);
+  if (thing && inReach(at, thing, 0.3)) act(then.id, then.action);
+}
+
+if (import.meta.env.DEV) {
+  const w = window as unknown as { __playground?: Record<string, unknown> };
+  w.__playground = { ...w.__playground, interactWith, actOnHeld };
+}

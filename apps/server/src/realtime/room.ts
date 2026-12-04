@@ -1,0 +1,477 @@
+import {
+  ACTIONS,
+  type ActionError,
+  CHAT_HISTORY,
+  type ChatMessage,
+  type ClientMessage,
+  COURTYARD,
+  COURTYARD_SPAWN,
+  clampToBounds,
+  type Emote,
+  type Interactable,
+  inReach,
+  interactableById,
+  isFree,
+  MAX_MOVE_SPEED,
+  MOVE_INTERVAL_MS,
+  type MoveTuple,
+  PLAYER_RADIUS,
+  type PlayerView,
+  type SeatSpot,
+  type ServerMessage,
+  seatPose,
+  standPoint,
+} from '@playground/shared';
+import type { WebSocket } from 'ws';
+import { newOpaqueToken } from '../lib/crypto';
+import { AnimalSim } from './animals';
+import { CourtyardThings } from './things';
+
+const ANIMAL_ACTIONS = new Set([
+  'pickStick',
+  'throwStick',
+  'petDog',
+  'pickCat',
+  'shooCat',
+  'putCat',
+  'takeSeeds',
+  'throwSeeds',
+  'takeFishFood',
+  'throwFishFood',
+]);
+
+/** Chat: at most this many messages per window per person. */
+const CHAT_BURST = 5;
+const CHAT_WINDOW_MS = 10_000;
+/** Where someone was is remembered this long, so a reload puts them back there. */
+const REMEMBER_POSITION_MS = 30 * 60_000;
+/** Actions closer together than this are ignored (double clicks, key repeat). */
+const ACTION_GAP_MS = 300;
+/** Positions lag a little behind the client; allow this much extra reach (m). */
+const REACH_SLACK = 0.8;
+
+export interface Client {
+  ws: WebSocket;
+  room: Room;
+  view: PlayerView;
+  /** Moved since the last broadcast. */
+  dirty: boolean;
+  lastMoveAt: number;
+  chatTimes: number[];
+  window: { start: number; count: number };
+  alive: boolean;
+  lastActionAt: number;
+}
+
+export type Pose = { x: number; z: number; facing: number };
+
+const round = (n: number) => Math.round(n * 100) / 100;
+const normaliseAngle = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
+
+/**
+ * One copy of the courtyard: the people in it, its chat and its things. All in memory.
+ * The hub owns connections and decides who may enter; a room only plays the game.
+ */
+export class Room {
+  readonly clients = new Map<string, Client>();
+  private readonly lastSeen = new Map<string, Pose & { at: number }>();
+  private readonly chat: ChatMessage[] = [];
+  readonly things: CourtyardThings;
+  readonly animals: AnimalSim;
+
+  constructor(
+    readonly id: string,
+    private readonly now: () => number,
+    random: () => number = Math.random,
+  ) {
+    this.things = new CourtyardThings(now, random);
+    // Cats nap on the same seats people sit on.
+    this.animals = new AnimalSim(now, random, this.things.seats);
+  }
+
+  get online(): PlayerView[] {
+    return [...this.clients.values()].map((c) => c.view);
+  }
+
+  /**
+   * Adds a connected client. `previous` is the same account's older connection in this
+   * room (another tab): the avatar is handed over without a leave/join flicker.
+   */
+  enter(client: Client, claimed: Pose | undefined, previous: Client | undefined) {
+    const id = client.view.id;
+    const seated = previous?.view.seat ? previous.view : undefined;
+    const at = seated
+      ? { x: seated.x, z: seated.z, facing: seated.facing }
+      : this.startingPose(id, claimed, previous?.view);
+    Object.assign(client.view, at, {
+      speed: 0,
+      seat: seated?.seat ?? null,
+      holding: previous?.view.holding ?? null,
+    });
+    if (previous) this.clients.delete(id);
+    this.clients.set(id, client);
+    this.send(client, {
+      t: 'welcome',
+      room: this.id,
+      you: client.view,
+      players: this.online.filter((p) => p.id !== id),
+      chat: this.chat,
+      world: {
+        ...this.things.state(),
+        animals: this.animals.all(),
+        sticks: this.animals.stickViews(),
+        feeds: this.animals.feedViews(),
+      },
+    });
+    this.broadcast({ t: previous ? 'update' : 'join', player: client.view }, id);
+  }
+
+  leave(client: Client) {
+    const { id, x, z, facing } = client.view;
+    // A replaced connection is no longer registered; its successor keeps the avatar.
+    if (this.clients.get(id) !== client) return;
+    this.clients.delete(id);
+    this.things.leaveSeat(id);
+    if (client.view.holding) {
+      this.animals.dropAll(client.view);
+      this.broadcast({ t: 'sticks', sticks: this.animals.stickViews() });
+    }
+    // Someone who left from a seat comes back standing beside it.
+    const seat = client.view.seat ? interactableById(client.view.seat) : undefined;
+    const spot = seat ? standPoint(seat as SeatSpot, facing) : { x, z };
+    this.lastSeen.set(id, { ...spot, facing, at: this.now() });
+    this.broadcast({ t: 'leave', id });
+  }
+
+  /** The profile or look changed: show it to everyone. */
+  updated(client: Client) {
+    this.broadcast({ t: 'update', player: client.view });
+  }
+
+  /**
+   * Reconnecting clients say where they are; a reload comes back to the last known place;
+   * everyone else appears near the spawn point, spread out so arrivals do not stack up.
+   */
+  private startingPose(userId: string, claimed: Pose | undefined, previous?: PlayerView): Pose {
+    if (claimed && isFree(claimed, PLAYER_RADIUS, COURTYARD)) {
+      return { x: claimed.x, z: claimed.z, facing: normaliseAngle(claimed.facing) };
+    }
+    if (previous) return { x: previous.x, z: previous.z, facing: previous.facing };
+    const seen = this.lastSeen.get(userId);
+    if (seen && this.now() - seen.at < REMEMBER_POSITION_MS) {
+      return { x: seen.x, z: seen.z, facing: seen.facing };
+    }
+    for (let i = 0; i < 20; i++) {
+      const angle = Math.random() * Math.PI * 2;
+      const r = i === 0 ? 0 : 0.8 + Math.random() * 2.2;
+      const p = {
+        x: COURTYARD_SPAWN.x + Math.cos(angle) * r,
+        z: COURTYARD_SPAWN.z + Math.sin(angle) * r,
+      };
+      const crowded = this.online.some((o) => Math.hypot(o.x - p.x, o.z - p.z) < 0.9);
+      if (!crowded && isFree(p, PLAYER_RADIUS, COURTYARD)) {
+        return { x: round(p.x), z: round(p.z), facing: COURTYARD_SPAWN.facing };
+      }
+    }
+    return { x: COURTYARD_SPAWN.x, z: COURTYARD_SPAWN.z, facing: COURTYARD_SPAWN.facing };
+  }
+
+  // ── Messages ────────────────────────────────────────────────────────────────
+
+  onMessage(client: Client, msg: ClientMessage, now: number) {
+    switch (msg.t) {
+      case 'hello':
+        return;
+      case 'move':
+        return this.onMove(client, msg, now);
+      case 'say':
+        return this.onSay(client, msg.text, now);
+      case 'act':
+        return this.onAct(client, msg.id, msg.action, now);
+      case 'stand':
+        return this.onStand(client, now);
+      case 'away':
+        if (client.view.away !== msg.away) {
+          client.view.away = msg.away;
+          this.broadcast({ t: 'update', player: client.view });
+        }
+        return;
+    }
+  }
+
+  /** Using something in the courtyard. Range and availability are checked here. */
+  private onAct(
+    client: Client,
+    id: string,
+    action: Extract<ClientMessage, { t: 'act' }>['action'],
+    now: number,
+  ) {
+    if (now - client.lastActionAt < ACTION_GAP_MS) return;
+    client.lastActionAt = now;
+    const v = client.view;
+    const fail = (code: ActionError) => this.send(client, { t: 'error', code });
+
+    if (ANIMAL_ACTIONS.has(action)) return this.onAnimalAct(client, id, action, fail);
+
+    if (action === 'pickApple') {
+      const apple = this.things.apples.get(id);
+      if (!apple) return fail('GONE');
+      const thing: Interactable = { id, kind: 'apple', x: apple.x, z: apple.z, r: 0 };
+      if (v.seat || !inReach(v, thing, REACH_SLACK)) return fail('TOO_FAR');
+      this.things.takeApple(id);
+      return this.emote(client, 'pickApple', thing);
+    }
+
+    const thing = interactableById(id);
+    if (!thing || !ACTIONS[thing.kind].includes(action)) return;
+    // Seated people get up first (the client sends `stand`); sitting on another seat is fine.
+    if (v.seat && action !== 'sit') return;
+    if (!inReach(v, thing, REACH_SLACK)) return fail('TOO_FAR');
+
+    switch (action) {
+      case 'sit': {
+        const occupant = this.things.seats.get(id);
+        if (occupant?.startsWith('cat:')) return fail('CAT_ON_SEAT');
+        if (occupant && occupant !== v.id) return fail('SEAT_TAKEN');
+        this.things.leaveSeat(v.id);
+        this.things.seats.set(id, v.id);
+        const pose = seatPose(thing as SeatSpot, v);
+        Object.assign(v, { x: round(pose.x), z: round(pose.z), facing: round(pose.facing) });
+        v.speed = 0;
+        v.seat = id;
+        client.dirty = false;
+        this.broadcast({ t: 'update', player: v });
+        return;
+      }
+      case 'toggle':
+        this.broadcast({ t: 'lantern', id, lit: this.things.toggleLantern(id) });
+        return;
+      case 'kick':
+        return this.emote(client, 'kick', thing, this.things.shakeTree(thing));
+      case 'hug':
+      case 'pickLeaf':
+        return this.emote(client, action, thing);
+    }
+  }
+
+  /** Sticks, the dog and the cats. */
+  private onAnimalAct(
+    client: Client,
+    id: string,
+    action: Extract<ClientMessage, { t: 'act' }>['action'],
+    fail: (code: ActionError) => void,
+  ) {
+    const v = client.view;
+    // From a seat you can still pet the dog, put the cat down or scatter seed.
+    const fromSeat = ['petDog', 'putCat', 'throwSeeds', 'throwFishFood'];
+    if (v.seat && !fromSeat.includes(action)) return;
+    const sim = this.animals;
+    const target = sim.thing(id);
+    const sticks = (thrown?: { id: string; from: { x: number; z: number } }) =>
+      this.broadcast(
+        thrown
+          ? { t: 'sticks', sticks: sim.stickViews(), thrown }
+          : { t: 'sticks', sticks: sim.stickViews() },
+      );
+
+    switch (action) {
+      case 'pickStick': {
+        const err = sim.pickStick(v, id);
+        if (err) return fail(err);
+        if (target) this.emote(client, 'pickStick', target);
+        this.broadcast({ t: 'update', player: v });
+        return sticks();
+      }
+      case 'throwStick': {
+        const thrown = sim.throwStick(v);
+        if (typeof thrown === 'string') return fail(thrown);
+        const stick = sim.thing(thrown.id);
+        if (stick) this.emote(client, 'throwStick', stick);
+        this.broadcast({ t: 'update', player: v });
+        return sticks(thrown);
+      }
+      case 'petDog': {
+        const err = sim.petDog(v, id);
+        if (err) return fail(err);
+        if (target) this.emote(client, 'petDog', target);
+        return;
+      }
+      case 'pickCat': {
+        const err = sim.pickCat(v, id);
+        if (err) return fail(err);
+        if (target) this.emote(client, 'pickCat', target);
+        this.broadcast({ t: 'update', player: v });
+        return;
+      }
+      case 'shooCat': {
+        const err = sim.shooCat(v, id);
+        if (err) return fail(err);
+        if (target) this.emote(client, 'shooCat', target);
+        return;
+      }
+      case 'takeSeeds': {
+        const err = sim.takeSeeds(v, id);
+        if (err) return fail(err);
+        const nest = interactableById(id);
+        if (nest) this.emote(client, 'takeSeeds', nest);
+        this.broadcast({ t: 'update', player: v });
+        return;
+      }
+      case 'throwSeeds': {
+        const feed = sim.throwSeeds(v);
+        if (typeof feed === 'string') return fail(feed);
+        this.emote(client, 'throwSeeds', { id: feed.id, kind: 'nest', x: feed.x, z: feed.z, r: 0 });
+        this.broadcast({ t: 'update', player: v });
+        this.broadcast({ t: 'feeds', feeds: sim.feedViews() });
+        return;
+      }
+      case 'takeFishFood': {
+        const err = sim.takeFishFood(v, id);
+        if (err) return fail(err);
+        const sack = interactableById(id);
+        if (sack) this.emote(client, 'takeFishFood', sack);
+        this.broadcast({ t: 'update', player: v });
+        return;
+      }
+      case 'throwFishFood': {
+        const feed = sim.throwFishFood(v);
+        if (typeof feed === 'string') return fail(feed);
+        this.emote(client, 'throwFishFood', {
+          id: feed.id,
+          kind: 'fishfood',
+          x: feed.x,
+          z: feed.z,
+          r: 0,
+        });
+        this.broadcast({ t: 'update', player: v });
+        this.broadcast({ t: 'feeds', feeds: sim.feedViews() });
+        return;
+      }
+      case 'putCat': {
+        const cat = v.holding;
+        const err = sim.putCat(v);
+        if (err) return fail(err);
+        const placed = cat ? sim.thing(cat) : null;
+        if (placed) this.emote(client, 'putCat', placed);
+        this.broadcast({ t: 'update', player: v });
+        return;
+      }
+    }
+  }
+
+  private emote(
+    client: Client,
+    action: Emote['action'],
+    target: Interactable,
+    apple?: Emote['apple'],
+  ) {
+    const v = client.view;
+    v.facing = round(Math.atan2(target.x - v.x, target.z - v.z));
+    v.speed = 0;
+    const msg: Emote = { t: 'emote', id: v.id, action, target: target.id, facing: v.facing };
+    if (apple) msg.apple = apple;
+    this.broadcast(msg);
+  }
+
+  private onStand(client: Client, now: number) {
+    const v = client.view;
+    if (!v.seat) return;
+    const seat = interactableById(v.seat) as SeatSpot | undefined;
+    this.things.leaveSeat(v.id);
+    v.seat = null;
+    if (seat) {
+      const p = standPoint(seat, v.facing);
+      v.x = round(p.x);
+      v.z = round(p.z);
+    }
+    client.lastMoveAt = now;
+    this.broadcast({ t: 'update', player: v });
+  }
+
+  /**
+   * Trust the client's position within what walking allows: a jump further than the top
+   * speed could cover is cut short, and nobody leaves the courtyard.
+   */
+  private onMove(
+    client: Client,
+    m: { x: number; z: number; facing: number; speed: number },
+    now: number,
+  ) {
+    const v = client.view;
+    // Sitting people stay put until they stand up.
+    if (v.seat) return;
+    const elapsed = Math.max(now - client.lastMoveAt, MOVE_INTERVAL_MS) / 1000;
+    const reach = MAX_MOVE_SPEED * elapsed * 1.5 + 0.5;
+    let dx = m.x - v.x;
+    let dz = m.z - v.z;
+    const d = Math.hypot(dx, dz);
+    if (d > reach) {
+      dx *= reach / d;
+      dz *= reach / d;
+    }
+    const p = clampToBounds({ x: v.x + dx, z: v.z + dz }, PLAYER_RADIUS, COURTYARD.bounds);
+    v.x = round(p.x);
+    v.z = round(p.z);
+    v.facing = round(normaliseAngle(m.facing));
+    v.speed = round(Math.min(m.speed, MAX_MOVE_SPEED));
+    client.lastMoveAt = now;
+    client.dirty = true;
+  }
+
+  private onSay(client: Client, text: string, now: number) {
+    client.chatTimes = client.chatTimes.filter((t) => now - t < CHAT_WINDOW_MS);
+    if (client.chatTimes.length >= CHAT_BURST) {
+      this.send(client, { t: 'error', code: 'RATE_LIMITED' });
+      return;
+    }
+    client.chatTimes.push(now);
+    const message: ChatMessage = {
+      id: newOpaqueToken().slice(0, 16),
+      from: client.view.id,
+      name: client.view.name,
+      text: text.replace(/\s+/g, ' '),
+      at: now,
+    };
+    this.chat.push(message);
+    if (this.chat.length > CHAT_HISTORY) this.chat.splice(0, this.chat.length - CHAT_HISTORY);
+    this.broadcast({ t: 'chat', message });
+  }
+
+  // ── Broadcasting ────────────────────────────────────────────────────────────
+
+  /** Ten times a second: people's moves, then the animals (only while someone is here). */
+  tick() {
+    this.flushMoves();
+    if (this.clients.size === 0) return;
+    const { animals, sticks, feeds, players } = this.animals.tick({ players: this.online });
+    if (animals.length > 0) this.broadcast({ t: 'animals', animals });
+    if (sticks) this.broadcast({ t: 'sticks', sticks: this.animals.stickViews() });
+    if (feeds) this.broadcast({ t: 'feeds', feeds: this.animals.feedViews() });
+    for (const player of players) this.broadcast({ t: 'update', player });
+  }
+
+  flushMoves() {
+    const moves: MoveTuple[] = [];
+    for (const c of this.clients.values()) {
+      if (!c.dirty) continue;
+      c.dirty = false;
+      const v = c.view;
+      moves.push([v.id, v.x, v.z, v.facing, v.speed]);
+    }
+    if (moves.length === 0) return;
+    // Everyone gets the same list, own entry included (cheap, keeps the server simple);
+    // clients skip their own.
+    this.broadcast({ t: 'moves', moves });
+  }
+
+  send(client: Client, msg: ServerMessage) {
+    if (client.ws.readyState === client.ws.OPEN) client.ws.send(JSON.stringify(msg));
+  }
+
+  broadcast(msg: ServerMessage, exceptId?: string) {
+    const data = JSON.stringify(msg);
+    for (const c of this.clients.values()) {
+      if (c.view.id !== exceptId && c.ws.readyState === c.ws.OPEN) c.ws.send(data);
+    }
+  }
+}

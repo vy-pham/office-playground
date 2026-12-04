@@ -1,0 +1,41 @@
+# Lộ trình
+
+## Định hướng
+
+- **Thế giới 3D low-poly**, camera nhìn chéo từ trên xuống, nhân vật chibi dựng từ khối cơ bản (không cần file model) nên dễ tuỳ biến: da, mắt, lông mày, miệng, râu, tóc, áo, phụ kiện.
+- Khu vực theo chủ đề vườn Việt: sân chính, hiên trà, bên hồ sen, thư phòng, vườn tre. Mỗi khu là một "phòng" realtime riêng.
+- Chạy trên browser; app iOS/Android đóng gói chính web app bằng **Capacitor**.
+
+## Công nghệ đã chọn
+
+| Phần        | Lựa chọn                                              | Lý do                                                                |
+| ----------- | ----------------------------------------------------- | -------------------------------------------------------------------- |
+| Render 3D   | three.js qua **React Three Fiber** + drei             | Viết scene bằng component React, cùng hệ với UI                      |
+| Realtime    | WebSocket (`ws`) gắn vào server Express hiện tại      | Giao thức JSON nhỏ, kiểm tra bằng zod; xác thực bằng access token    |
+| DB          | PostgreSQL + Drizzle                                  | Dữ liệu quan hệ: nhân vật, túi đồ, cá, bảng xếp hạng; có transaction |
+| Auth        | Mã qua email + JWT ngắn hạn + refresh token xoay vòng | Dùng được cho cả web lẫn app mobile                                  |
+| Mobile      | Capacitor                                             | Dùng lại gần như toàn bộ code web                                    |
+| Voice (sau) | LiveKit                                               | Nghe theo khoảng cách / theo khu                                     |
+
+## Các mốc
+
+- [x] **M0: Nền + đăng nhập.** Monorepo, đăng nhập bằng mã email, đặt tên, VI/EN, Postgres/PGlite, test.
+- [x] **M1: Tạo nhân vật.** Nhân vật chibi dựng từ khối cơ bản (`CharacterModel`), mặt vẽ bằng canvas texture, chớp mắt; màn tạo/đổi nhân vật có xem trước xoay được, Randomise; lưu ở bảng `characters` (JSONB, server kiểm tra bằng zod).
+- [x] **M2: Đi dạo một mình.** Sân chính (bản đồ là dữ liệu trong `packages/shared/src/world`: đình, hồ sen, cổng, đèn đá, ghế, bảng tin, rừng cây), WASD / phím mũi tên / joystick, Shift chạy, va chạm có trượt, camera đi theo (Q/E, kéo chuột, cuộn để zoom), cây che thì mờ đi, biển cổng "Sắp mở".
+- [x] **M2.1: Click để đi + ngày/đêm.** Click chuột trái/chạm để đi (A* trên lưới 0,5 m, làm mượt đường), chuột phải xoay/ngẩng camera. Trời theo giờ thật: vị trí mặt trời/mặt trăng, pha trăng, mọc/lặn tính thiên văn; bóng đổ theo hướng mặt trời/trăng; sao, đèn lồng sáng ban đêm; `?time=` / `?speed=` để xem thử.
+- [x] **M3: Multiplayer.** WebSocket `/ws` (giao thức trong `packages/shared/src/realtime.ts`): thấy nhau di chuyển (10 lần/giây, làm mượt), tên trên đầu, bong bóng lời nói, chat của khu (giữ 50 tin gần nhất trong bộ nhớ, chống spam), danh sách People (bấm để đi tới), đổi nhân vật/tên hiện ngay cho mọi người, tự kết nối lại, mở tab khác thì tab cũ nhường chỗ, vào lại thì về chỗ cũ. Server giới hạn tốc độ và phạm vi di chuyển.
+- [x] **M3.1: Tương tác trong sân.** Khung tương tác chung (dữ liệu trong `packages/shared/src/world/interactions.ts`, server kiểm tra khoảng cách): ghế đá ngồi/đứng (mỗi ghế 2 chỗ, có người thì không ngồi được), đèn đá bật/tắt cho cả sân, cây: ôm, nhặt lá, đá cho rung và rơi táo (mỗi cây 20 giây một quả), nhặt táo ăn (ai tới trước được). Phím F hoặc 1/2/3, hoặc click thẳng vào vật để tự đi tới làm.
+- [x] **M3.2: Phòng riêng.** Tạo phòng (ID + mật khẩu), mỗi phòng là một bản sao riêng của sân (người, chat, ghế, đèn, táo riêng). Link chia sẻ `/r/<id>#k=<mã mời>` cho vào thẳng; vào từ danh sách thì nhập mật khẩu một lần (sau đó là thành viên). Chủ phòng xoá được phòng; người đang ở trong được đưa về sân chính.
+- [x] **M3.3: Động vật.** Server mô phỏng con vật trong từng phòng (10 lần/giây, chỉ khi có người): chó theo người gần nhất, đi lang thang, tự ngậm cành cây chơi, nhặt cành cây người chơi ném và mang về, vuốt ve được; mèo tìm ghế trống để nằm (ghế có mèo thì phải bế lên hoặc đuổi đi mới ngồi được), bế lâu thì tự nhảy xuống; chim bay vòng cung, đậu trên ghế, lan can hồ, nóc đèn hoặc mổ dưới đất, giật mình bay đi khi người hoặc chó tới gần. Tổ chim: lấy thức ăn rồi rải ra sân, chim bay xuống bu vào ăn (lúc ăn bạo dạn hơn), ăn hết thì tản đi. Hồ sen có 7 con cá (koi cam-trắng, koi đỏ, koi vàng kim, cá vàng, cá chép đen) bơi theo đồng hồ chung nên mọi máy thấy giống nhau, thỉnh thoảng ngoi lên tạo gợn sóng; túi thức ăn ở bờ hồ: rải xuống thì cá bu vào đớp. Dữ liệu ở `packages/shared/src/world/animals.ts`, mô phỏng ở `apps/server/src/realtime/animals.ts`.
+- [x] **M4: Trạng thái làm việc.** Đang làm việc 💻 / Tập trung 🎧 / Đang họp 📅 / Nghỉ giải lao ☕, kèm ghi chú ngắn và hẹn giờ (15/25/50/90 phút, hết giờ tự về "Đang làm việc"; hết giờ tập trung thì nhắc nghỉ). Lưu trong DB (`PUT /me/status`). Tự "Vắng mặt" 💤 khi ẩn tab 1 phút hoặc không thao tác 5 phút. Hiện cạnh tên trên đầu và trong People; đang tập trung thì chat không hiện số chưa đọc.
+- [ ] **M5: Hiên trà.** Pha trà, pha cà phê phin, uống (có thời gian và animation, đồng bộ cho mọi người thấy).
+- [ ] **M6: Hồ sen.** Câu cá (mini-game canh thời điểm), túi đồ, thả cá về hồ, bảng xếp hạng.
+- [ ] **M7: Tiện ích.** Fortunes (xin quẻ), Board (bảng ghim), Clock, Map, Sounds (âm thanh nền), Shortcuts.
+- [ ] **M8: Mobile.** Đóng gói Capacitor, lưu token an toàn, push notification.
+- [ ] **M9: Voice** theo khu bằng LiveKit.
+
+## Nguyên tắc
+
+- Server quyết định mọi tương tác (ai ngồi ghế nào, câu được cá gì); client chỉ gửi ý định và hiển thị.
+- Vị trí và trạng thái tức thời nằm trong bộ nhớ của room; DB chỉ lưu kết quả lâu dài.
+- Interactable định nghĩa bằng dữ liệu (vị trí, loại, hành động) để thêm hoạt động mới mà không phải sửa engine.

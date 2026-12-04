@@ -1,0 +1,156 @@
+import { z } from 'zod';
+import type { Character } from './character';
+import type { StatusView } from './status';
+import type { AnimalTuple, FeedView, StickView } from './world/animals';
+import { ACTION_IDS, type ActionId, type AppleView } from './world/interactions';
+
+/**
+ * Realtime protocol: JSON messages over one WebSocket (`/ws` on the API server).
+ *
+ * 1. The client opens the socket and sends `hello` with its access token.
+ * 2. The server answers `welcome` (everyone in the area, recent chat) or closes the socket.
+ * 3. The client sends `move` while walking and `say` to chat; the server broadcasts.
+ *
+ * Positions are client-driven but checked by the server (speed and bounds). Anything that
+ * decides an outcome (seats, fish) will be server-side when it exists.
+ */
+
+/** How often a walking client reports its position, and the server broadcasts moves. */
+export const MOVE_INTERVAL_MS = 100;
+export const CHAT_MAX_LENGTH = 200;
+/** Messages kept in memory and sent to people who arrive. */
+export const CHAT_HISTORY = 50;
+/** Fastest anyone can move (m/s); a little above running speed. */
+export const MAX_MOVE_SPEED = 7;
+
+export const CLOSE_CODES = {
+  /** Malformed or unexpected message. */
+  protocol: 4000,
+  /** The same account connected from somewhere else (another tab or device). */
+  replaced: 4001,
+  /** Too many messages. */
+  flood: 4029,
+  /** Missing, invalid or expired access token. */
+  unauthorized: 4401,
+  /** No `hello` in time. */
+  helloTimeout: 4408,
+  /** Not a member of that room (join it over REST first). */
+  forbidden: 4403,
+  /** The room does not exist (any more). */
+  roomGone: 4404,
+} as const;
+
+const coord = z.number().min(-1000).max(1000);
+const PoseSchema = z.object({ x: coord, z: coord, facing: z.number().min(-100).max(100) });
+
+export const ClientMessageSchema = z.discriminatedUnion('t', [
+  z.object({
+    t: z.literal('hello'),
+    token: z.string().min(1).max(4096),
+    /** Where the client already is (after a reconnect). Omitted on a fresh page load. */
+    at: PoseSchema.optional(),
+    /** Which room (the main courtyard when omitted). Entry is checked against membership. */
+    room: z.string().min(1).max(40).optional(),
+  }),
+  PoseSchema.extend({ t: z.literal('move'), speed: z.number().min(0).max(50) }),
+  z.object({ t: z.literal('say'), text: z.string().trim().min(1).max(CHAT_MAX_LENGTH) }),
+  /** Use something: sit on a seat, toggle a lantern, hug/kick a tree, pick up an apple. */
+  z.object({
+    t: z.literal('act'),
+    id: z.string().min(1).max(40),
+    action: z.enum(ACTION_IDS),
+  }),
+  /** Get up from a seat. */
+  z.object({ t: z.literal('stand') }),
+  /** The tab was hidden or idle for a while (or is back). */
+  z.object({ t: z.literal('away'), away: z.boolean() }),
+]);
+export type ClientMessage = z.infer<typeof ClientMessageSchema>;
+
+export interface PlayerView {
+  id: string;
+  name: string;
+  /** Null if the stored look is outdated; draw a default one. */
+  character: Character | null;
+  x: number;
+  z: number;
+  facing: number;
+  speed: number;
+  /** The seat this player sits on, if any. */
+  seat: string | null;
+  /** A stick or cat in their hands. */
+  holding: string | null;
+  status: StatusView;
+  /** Tab hidden or idle for a while. */
+  away: boolean;
+}
+
+export interface ChatMessage {
+  id: string;
+  from: string;
+  name: string;
+  text: string;
+  /** Epoch ms. */
+  at: number;
+}
+
+/** [id, x, z, facing, speed] — compact, sent ten times a second. */
+export type MoveTuple = [string, number, number, number, number];
+
+/** Shared state of the courtyard's things. */
+export interface WorldState {
+  /** Lantern id → lit. */
+  lanterns: Record<string, boolean>;
+  /** Apples lying on the ground. */
+  apples: AppleView[];
+  animals: AnimalTuple[];
+  sticks: StickView[];
+  /** Birdseed on the ground. */
+  feeds: FeedView[];
+}
+
+/** A one-off animation someone plays (everyone sees it), and its effect on the world. */
+export interface Emote {
+  t: 'emote';
+  /** Who. */
+  id: string;
+  action: Exclude<ActionId, 'sit' | 'toggle'>;
+  /** The tree, apple, stick, animal, nest, or scattered seed. */
+  target: string;
+  /** They turn to face the target. */
+  facing: number;
+  /** A kick that shook an apple loose. */
+  apple?: AppleView;
+}
+
+export type ActionError =
+  | 'RATE_LIMITED'
+  | 'SEAT_TAKEN'
+  | 'CAT_ON_SEAT'
+  | 'HANDS_FULL'
+  | 'TOO_FAR'
+  | 'GONE';
+
+export type ServerMessage =
+  | {
+      t: 'welcome';
+      room: string;
+      you: PlayerView;
+      players: PlayerView[];
+      chat: ChatMessage[];
+      world: WorldState;
+    }
+  | { t: 'join'; player: PlayerView }
+  | { t: 'update'; player: PlayerView }
+  | { t: 'leave'; id: string }
+  | { t: 'moves'; moves: MoveTuple[] }
+  | { t: 'chat'; message: ChatMessage }
+  | Emote
+  | { t: 'lantern'; id: string; lit: boolean }
+  /** Animals that moved or changed state since the last tick. */
+  | { t: 'animals'; animals: AnimalTuple[] }
+  /** All sticks (a handful); `thrown` animates one flying from where it was thrown. */
+  | { t: 'sticks'; sticks: StickView[]; thrown?: { id: string; from: { x: number; z: number } } }
+  /** All birdseed on the ground (scattered or eaten up). */
+  | { t: 'feeds'; feeds: FeedView[] }
+  | { t: 'error'; code: ActionError };

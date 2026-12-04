@@ -1,0 +1,565 @@
+import {
+  type ActionError,
+  type ActionId,
+  type AnimalState,
+  type AnimalTuple,
+  type AppleView,
+  CHAT_HISTORY,
+  type ChatMessage,
+  CLOSE_CODES,
+  type FeedView,
+  MOVE_INTERVAL_MS,
+  type PlayerView,
+  type ServerMessage,
+  type StatusKind,
+  type StickView,
+} from '@playground/shared';
+import { create } from 'zustand';
+import { API_URL } from '../../lib/config';
+import { api, useSession } from '../../stores/session';
+import { ACTION_POSE, type EmoteKind } from '../character/poses';
+import { nowSeconds, shakeTree } from './fx';
+import { player } from './input';
+import { removeAnchor } from './labels';
+
+/**
+ * The live connection to the courtyard: who else is here, where they are, and chat.
+ *
+ * Positions change ten times a second, so they live in the plain `remotes` map read by the
+ * frame loop. The zustand store only holds what the UI lists (names, looks, chat).
+ */
+
+export type PresenceStatus =
+  | 'connecting'
+  | 'online'
+  | 'reconnecting'
+  | 'replaced'
+  /** The room was deleted, or we may not enter it. */
+  | 'roomGone'
+  | 'offline';
+
+export interface Bubble {
+  id: string;
+  text: string;
+}
+
+interface PresenceState {
+  status: PresenceStatus;
+  selfId: string | null;
+  /** Everyone else, by id. */
+  players: Record<string, PlayerView>;
+  chat: ChatMessage[];
+  /** Speech bubble over each head, by player id (self included). */
+  bubbles: Record<string, Bubble>;
+  /** Chat messages that arrived while the chat panel was closed. */
+  unread: number;
+  chatOpen: boolean;
+  /** Last send was refused for going too fast. */
+  slowDown: boolean;
+  /** Apples on the ground (for rendering; positions do not change). */
+  apples: AppleState[];
+  /** A short message about something you just did (or could not do). */
+  toast: { key: ToastKey; n: number } | null;
+  /** Lantern id → lit, for the UI (the scene reads `lanterns`). */
+  lit: Record<string, boolean>;
+  /** Every stick (a handful), for rendering. */
+  sticks: StickView[];
+  /** Seat id → the cat curled up on it, for the action prompt. */
+  catSeats: Record<string, string>;
+  /** Birdseed on the ground. */
+  feeds: FeedView[];
+  /** We are shown as away (tab hidden or idle). */
+  selfAway: boolean;
+}
+
+export type ToastKey =
+  | ActionError
+  | 'leaf'
+  | 'apple'
+  | 'appleFell'
+  | 'noApple'
+  | 'stick'
+  | 'petDog'
+  | 'cat'
+  | 'shoo'
+  | 'seeds'
+  | 'scattered'
+  | 'fishFood'
+  | 'fishFed'
+  | 'focusDone';
+
+export interface AppleState extends AppleView {
+  /** When it started falling (s); 0 = already on the ground when we arrived. */
+  fellAt: number;
+}
+
+export interface Remote {
+  x: number;
+  z: number;
+  facing: number;
+  speed: number;
+  seat: string | null;
+  holding: string | null;
+  emote: { kind: EmoteKind; start: number } | null;
+  status: StatusKind;
+  away: boolean;
+}
+
+/** Where the server says an animal is; the scene eases towards it. */
+export interface AnimalTarget {
+  x: number;
+  y: number;
+  z: number;
+  facing: number;
+  state: AnimalState;
+  link: string;
+}
+
+export const usePresence = create<PresenceState>(() => ({
+  status: 'offline',
+  selfId: null,
+  players: {},
+  chat: [],
+  bubbles: {},
+  unread: 0,
+  chatOpen: false,
+  slowDown: false,
+  apples: [],
+  toast: null,
+  lit: {},
+  sticks: [],
+  catSeats: {},
+  feeds: [],
+  selfAway: false,
+}));
+
+/** When each patch of seed was scattered (s), so it can fade in. */
+export const feedStarted = new Map<string, number>();
+
+/** Animal id → latest state from the server. */
+export const animals = new Map<string, AnimalTarget>();
+/** Sticks by id, for reach checks. */
+export const sticks = new Map<string, StickView>();
+/** Sticks in the air: where they were thrown from, and when (s). */
+export const thrownSticks = new Map<string, { from: { x: number; z: number }; start: number }>();
+
+/** Lantern id → lit (read by the sky every frame). */
+export const lanterns = new Map<string, boolean>();
+/** Apples by id, for reach checks. */
+export const apples = new Map<string, AppleState>();
+
+/** Where each remote player should be (from the server); RemotePlayer eases towards it. */
+export const remotes = new Map<string, Remote>();
+
+const remoteFrom = (p: PlayerView): Remote => ({
+  x: p.x,
+  z: p.z,
+  facing: p.facing,
+  speed: p.speed,
+  seat: p.seat,
+  holding: p.holding,
+  emote: null,
+  status: p.status.kind,
+  away: p.away,
+});
+
+function setAnimals(list: AnimalTuple[]) {
+  for (const [id, x, y, z, facing, state, link] of list) {
+    animals.set(id, { x, y, z, facing, state, link });
+  }
+  const catSeats: Record<string, string> = {};
+  for (const [id, a] of animals) {
+    if (a.state === 'lie' && a.link.startsWith('seat:')) catSeats[a.link] = id;
+  }
+  const before = usePresence.getState().catSeats;
+  const same =
+    Object.keys(before).length === Object.keys(catSeats).length &&
+    Object.entries(catSeats).every(([k, v]) => before[k] === v);
+  if (!same) usePresence.setState({ catSeats });
+}
+
+function setSticks(list: StickView[]) {
+  sticks.clear();
+  for (const s of list) sticks.set(s.id, s);
+  usePresence.setState({ sticks: list });
+}
+
+let socket: WebSocket | null = null;
+let running = false;
+let roomId = 'main';
+/**
+ * Bumped by every connect/disconnect. An open() still waiting for a token when the room
+ * changes (or StrictMode remounts) sees a newer generation and gives up, so two sockets
+ * never race for the same account.
+ */
+let generation = 0;
+let attempt = 0;
+let retryTimer: ReturnType<typeof setTimeout> | undefined;
+/** Welcomed at least once since the page loaded: a reconnect keeps our current position. */
+let welcomed = false;
+
+const bubbleTimers = new Map<string, ReturnType<typeof setTimeout>>();
+
+function socketUrl(): string {
+  const url = new URL(`${API_URL.replace(/\/$/, '')}/ws`, window.location.href);
+  url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
+  return url.toString();
+}
+
+/** Connects (and keeps reconnecting) until the returned function is called. */
+export function connectPresence(room: string): () => void {
+  roomId = room;
+  running = true;
+  generation += 1;
+  attempt = 0;
+  welcomed = false;
+  void open();
+  return () => {
+    running = false;
+    generation += 1;
+    clearTimeout(retryTimer);
+    socket?.close(1000);
+    socket = null;
+    reset('offline');
+  };
+}
+
+/** After "opened somewhere else": take the avatar back to this tab. */
+export function reclaimPresence() {
+  if (!running) return;
+  attempt = 0;
+  generation += 1;
+  void open();
+}
+
+function reset(status: PresenceStatus) {
+  for (const id of remotes.keys()) removeAnchor(`p:${id}`);
+  remotes.clear();
+  usePresence.setState({ status, players: {} });
+}
+
+async function open() {
+  clearTimeout(retryTimer);
+  const mine = generation;
+  usePresence.setState({ status: welcomed ? 'reconnecting' : 'connecting' });
+  const token = await api.validAccessToken();
+  if (!running || mine !== generation) return;
+  if (!token) {
+    // Signed out (the app leaves the world) or offline: try again later.
+    retry();
+    return;
+  }
+
+  const ws = new WebSocket(socketUrl());
+  socket = ws;
+  ws.onopen = () => {
+    const at = welcomed ? { x: player.x, z: player.z, facing: player.facing } : undefined;
+    ws.send(JSON.stringify({ t: 'hello', token, at, room: roomId }));
+  };
+  ws.onmessage = (e) => {
+    if (socket !== ws) return;
+    try {
+      handle(JSON.parse(e.data as string) as ServerMessage);
+    } catch (err) {
+      console.error('Bad realtime message', err);
+    }
+  };
+  ws.onclose = (e) => {
+    if (socket !== ws) return;
+    socket = null;
+    if (!running) return;
+    if (e.code === CLOSE_CODES.replaced) {
+      reset('replaced');
+      return;
+    }
+    if (e.code === CLOSE_CODES.roomGone || e.code === CLOSE_CODES.forbidden) {
+      reset('roomGone');
+      return;
+    }
+    reset('reconnecting');
+    retry();
+  };
+}
+
+function retry() {
+  if (!running) return;
+  // 1 s, 2 s, 4 s … up to 15 s, with jitter so a server restart is not stampeded.
+  const delay = Math.min(15_000, 1000 * 2 ** attempt) * (0.75 + Math.random() * 0.5);
+  attempt += 1;
+  retryTimer = setTimeout(() => void open(), delay);
+}
+
+function handle(msg: ServerMessage) {
+  switch (msg.t) {
+    case 'welcome': {
+      attempt = 0;
+      const you = msg.you;
+      // First arrival: go where the server placed us (it spreads people out and remembers
+      // where we were). On a reconnect it echoes our own position back.
+      if (!welcomed || Math.hypot(you.x - player.x, you.z - player.z) > 0.5) {
+        player.teleport = { x: you.x, z: you.z, facing: you.facing };
+      }
+      welcomed = true;
+      sent.x = Number.NaN;
+      player.seat = you.seat;
+      player.holding = you.holding;
+      player.standing = false;
+      remotes.clear();
+      animals.clear();
+      setAnimals(msg.world.animals);
+      setSticks(msg.world.sticks);
+      // Food already down when we arrive has been there a while: the fish are at it.
+      for (const f of msg.world.feeds) feedStarted.set(f.id, nowSeconds() - 5);
+      usePresence.setState({ feeds: msg.world.feeds });
+      const players: Record<string, PlayerView> = {};
+      for (const p of msg.players) {
+        players[p.id] = p;
+        remotes.set(p.id, remoteFrom(p));
+      }
+      lanterns.clear();
+      for (const [id, lit] of Object.entries(msg.world.lanterns)) lanterns.set(id, lit);
+      apples.clear();
+      for (const a of msg.world.apples) apples.set(a.id, { ...a, fellAt: 0 });
+      if (usePresence.getState().selfAway) {
+        // Still away after a reconnect: say so once we are in.
+        queueMicrotask(() => socket?.send(JSON.stringify({ t: 'away', away: true })));
+      }
+      usePresence.setState({
+        status: 'online',
+        selfId: you.id,
+        players,
+        chat: msg.chat,
+        apples: [...apples.values()],
+        lit: msg.world.lanterns,
+      });
+      return;
+    }
+    case 'join':
+    case 'update': {
+      const p = msg.player;
+      if (p.id === usePresence.getState().selfId) {
+        // Sat down or got up: the server moved us onto the seat or beside it.
+        if (p.seat !== player.seat) {
+          player.seat = p.seat;
+          player.standing = false;
+          player.emote = null;
+          player.teleport = { x: p.x, z: p.z, facing: p.facing };
+        }
+        player.holding = p.holding;
+        // Our status as the server sees it (a timer may have run out).
+        const user = useSession.getState().user;
+        if (user && JSON.stringify(user.status) !== JSON.stringify(p.status)) {
+          if (user.status.kind === 'focus' && user.status.until && p.status.kind === 'working') {
+            toast('focusDone');
+          }
+          useSession.getState().setUser({ ...user, status: p.status });
+        }
+        return;
+      }
+      const r = remotes.get(p.id);
+      if (!r) remotes.set(p.id, remoteFrom(p));
+      else {
+        if (r.seat !== p.seat)
+          Object.assign(r, { x: p.x, z: p.z, facing: p.facing, seat: p.seat, emote: null });
+        r.holding = p.holding;
+        r.status = p.status.kind;
+        r.away = p.away;
+      }
+      usePresence.setState((s) => ({ players: { ...s.players, [p.id]: p } }));
+      return;
+    }
+    case 'emote': {
+      const self = msg.id === usePresence.getState().selfId;
+      const kind = ACTION_POSE[msg.action];
+      const emote = kind ? { kind, start: nowSeconds() } : null;
+      if (self) {
+        player.emote = emote;
+        player.faceTo = msg.facing;
+      } else {
+        const r = remotes.get(msg.id);
+        if (r) Object.assign(r, { emote, facing: msg.facing, speed: 0 });
+      }
+      if (msg.action === 'kick') {
+        shakeTree(msg.target);
+        if (msg.apple) apples.set(msg.apple.id, { ...msg.apple, fellAt: nowSeconds() });
+        if (self) toast(msg.apple ? 'appleFell' : 'noApple');
+      }
+      if (msg.action === 'pickApple') {
+        apples.delete(msg.target);
+        if (self) toast('apple');
+      }
+      if (msg.action === 'pickLeaf' && self) toast('leaf');
+      if (self && msg.action === 'pickStick') toast('stick');
+      if (self && msg.action === 'petDog') toast('petDog');
+      if (self && msg.action === 'pickCat') toast('cat');
+      if (self && msg.action === 'shooCat') toast('shoo');
+      if (self && msg.action === 'takeSeeds') toast('seeds');
+      if (self && msg.action === 'throwSeeds') toast('scattered');
+      if (self && msg.action === 'takeFishFood') toast('fishFood');
+      if (self && msg.action === 'throwFishFood') toast('fishFed');
+      usePresence.setState({ apples: [...apples.values()] });
+      return;
+    }
+    case 'animals':
+      setAnimals(msg.animals);
+      return;
+    case 'feeds':
+      for (const f of msg.feeds) if (!feedStarted.has(f.id)) feedStarted.set(f.id, nowSeconds());
+      usePresence.setState({ feeds: msg.feeds });
+      return;
+    case 'sticks':
+      if (msg.thrown)
+        thrownSticks.set(msg.thrown.id, { from: msg.thrown.from, start: nowSeconds() });
+      setSticks(msg.sticks);
+      return;
+    case 'lantern':
+      lanterns.set(msg.id, msg.lit);
+      usePresence.setState((s) => ({ lit: { ...s.lit, [msg.id]: msg.lit } }));
+      return;
+    case 'leave': {
+      remotes.delete(msg.id);
+      removeAnchor(`p:${msg.id}`);
+      usePresence.setState((s) => {
+        const { [msg.id]: _, ...players } = s.players;
+        const { [msg.id]: __, ...bubbles } = s.bubbles;
+        return { players, bubbles };
+      });
+      return;
+    }
+    case 'moves': {
+      for (const [id, x, z, facing, speed] of msg.moves) {
+        const r = remotes.get(id);
+        if (r) Object.assign(r, { x, z, facing, speed });
+      }
+      return;
+    }
+    case 'chat': {
+      const m = msg.message;
+      // Focusing: messages still arrive, but no unread badge nags you.
+      const focusing = useSession.getState().user?.status.kind === 'focus';
+      usePresence.setState((s) => ({
+        chat: [...s.chat.slice(-(CHAT_HISTORY - 1)), m],
+        unread: s.chatOpen || m.from === s.selfId || focusing ? s.unread : s.unread + 1,
+      }));
+      showBubble(m);
+      return;
+    }
+    case 'error': {
+      if (msg.code === 'RATE_LIMITED') {
+        usePresence.setState({ slowDown: true });
+        setTimeout(() => usePresence.setState({ slowDown: false }), 3000);
+      } else {
+        toast(msg.code);
+      }
+      return;
+    }
+  }
+}
+
+/** A bubble stays long enough to read: 4 s plus a little per character, at most 10 s. */
+function showBubble(m: ChatMessage) {
+  usePresence.setState((s) => ({
+    bubbles: { ...s.bubbles, [m.from]: { id: m.id, text: m.text } },
+  }));
+  clearTimeout(bubbleTimers.get(m.from));
+  const ms = Math.min(10_000, 4000 + m.text.length * 60);
+  bubbleTimers.set(
+    m.from,
+    setTimeout(() => {
+      usePresence.setState((s) => {
+        if (s.bubbles[m.from]?.id !== m.id) return s;
+        const { [m.from]: _, ...bubbles } = s.bubbles;
+        return { bubbles };
+      });
+    }, ms),
+  );
+}
+
+/** Sends a chat message. False if not connected. */
+export function say(text: string): boolean {
+  const clean = text.trim();
+  if (!clean || socket?.readyState !== WebSocket.OPEN || usePresence.getState().status !== 'online')
+    return false;
+  socket.send(JSON.stringify({ t: 'say', text: clean }));
+  return true;
+}
+
+let toastTimer: ReturnType<typeof setTimeout> | undefined;
+let toastSeq = 0;
+
+function toast(key: ToastKey) {
+  toastSeq += 1;
+  usePresence.setState({ toast: { key, n: toastSeq } });
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => usePresence.setState({ toast: null }), 2800);
+}
+
+const online = () =>
+  socket?.readyState === WebSocket.OPEN && usePresence.getState().status === 'online';
+
+/** Tab hidden or idle: tell the room (sent again after a reconnect). */
+export function setAway(away: boolean) {
+  if (usePresence.getState().selfAway === away) return;
+  usePresence.setState({ selfAway: away });
+  if (online()) socket?.send(JSON.stringify({ t: 'away', away }));
+}
+
+/** Use something (the server checks range and answers for everyone). */
+export function act(id: string, action: ActionId) {
+  if (!online()) return;
+  socket?.send(JSON.stringify({ t: 'act', id, action }));
+}
+
+/** Get up from the seat (once; the server's update moves us beside the bench). */
+export function standUp() {
+  if (!online() || !player.seat || player.standing) return;
+  player.standing = true;
+  socket?.send(JSON.stringify({ t: 'stand' }));
+}
+
+export function setChatOpen(open: boolean) {
+  usePresence.setState(open ? { chatOpen: true, unread: 0 } : { chatOpen: false });
+}
+
+const sent = { x: Number.NaN, z: 0, facing: 0, speed: 0, at: 0 };
+
+/**
+ * Called every frame by the local Player: reports the position at most every
+ * MOVE_INTERVAL_MS while it changes, and once more when the character stops.
+ */
+export function reportPose(x: number, z: number, angle: number, speed: number, now: number) {
+  if (socket?.readyState !== WebSocket.OPEN || usePresence.getState().status !== 'online') return;
+  const facing = Math.atan2(Math.sin(angle), Math.cos(angle));
+  const turned = Math.abs(
+    Math.atan2(Math.sin(facing - sent.facing), Math.cos(facing - sent.facing)),
+  );
+  const moved =
+    Math.abs(x - sent.x) > 0.02 ||
+    Math.abs(z - sent.z) > 0.02 ||
+    turned > 0.05 ||
+    Number.isNaN(sent.x);
+  const stopped = speed < 0.05 && sent.speed >= 0.05;
+  if (!moved && !stopped) return;
+  if (!stopped && now - sent.at < MOVE_INTERVAL_MS) return;
+  const s = speed < 0.05 ? 0 : speed;
+  socket.send(JSON.stringify({ t: 'move', x, z, facing, speed: s }));
+  Object.assign(sent, { x, z, facing, speed: s, at: now });
+}
+
+if (import.meta.env.DEV) {
+  const w = window as unknown as { __playground?: Record<string, unknown> };
+  w.__playground = {
+    animals,
+    sticks,
+    ...w.__playground,
+    presence: usePresence,
+    setAway,
+    remotes,
+    say,
+    act,
+    lanterns,
+    apples,
+  };
+}
+
+import.meta.hot?.accept(() => window.location.reload());
