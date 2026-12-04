@@ -15,7 +15,9 @@ export type EmoteKind =
   | 'bend'
   | 'throw'
   | 'pet'
-  | 'shoo';
+  | 'shoo'
+  /** Sweeping a handful of seed out in front. */
+  | 'scatter';
 
 /** How long each plays (s). */
 export const EMOTE_SECONDS: Record<EmoteKind, number> = {
@@ -27,6 +29,7 @@ export const EMOTE_SECONDS: Record<EmoteKind, number> = {
   throw: 0.7,
   pet: 1.8,
   shoo: 1.1,
+  scatter: 0.9,
 };
 
 /** Which animation an action plays. */
@@ -41,6 +44,8 @@ export const ACTION_POSE: Partial<Record<ActionId, EmoteKind>> = {
   pickCat: 'bend',
   putCat: 'bend',
   shooCat: 'shoo',
+  takeSeeds: 'bend',
+  throwSeeds: 'scatter',
 };
 
 export interface Pose {
@@ -108,6 +113,12 @@ export function poseAt(kind: EmoteKind, e: number): Pose {
         lean: 0.35 * bend,
         holding: e > 0.5 && e < total - 0.3 ? 'leaf' : null,
       };
+    }
+    case 'scatter': {
+      // A low underarm sweep, hand opening at the front.
+      const k = bell(0, 0.15, 0.6, total, e);
+      const sweep = smooth(0.1, 0.45, e);
+      return { ...REST_POSE, armR: [(0.5 - 1.9 * sweep) * k, -0.3 * k], lean: 0.12 * k };
     }
     case 'kick': {
       // Wind up, swing the leg through, put it back down; arms out for balance.

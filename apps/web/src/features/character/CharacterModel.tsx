@@ -47,7 +47,7 @@ export interface CharacterMotion {
   /** A one-off animation (hug, kick…), timed from `start` (performance.now() / 1000). */
   action?: { kind: EmoteKind; start: number } | null;
   /** In the hands: a stick (held at the side) or a cat (in both arms). */
-  carry?: 'stick' | 'cat' | null;
+  carry?: 'stick' | 'cat' | 'seeds' | null;
 }
 
 type Limbs = {
@@ -56,6 +56,7 @@ type Limbs = {
   leaf: Group | null;
   apple: Group | null;
   stick: Group | null;
+  seeds: Group | null;
 };
 
 export function CharacterModel({
@@ -75,6 +76,7 @@ export function CharacterModel({
     leaf: null,
     apple: null,
     stick: null,
+    seeds: null,
   });
   const stride = useRef({ phase: 0, amount: 0 });
   const sit = useRef(0);
@@ -119,6 +121,7 @@ export function CharacterModel({
       if (cat) armR.rotation.set(-1.0, 0, -0.55);
       else armR.rotation.set(mix(swing * 0.8, -0.35, s) + pose.armR[0], 0, pose.armR[1]);
     }
+    if (limbs.current.seeds) limbs.current.seeds.visible = m?.carry === 'seeds';
     if (limbs.current.stick) {
       limbs.current.stick.visible = m?.carry === 'stick' || pose.holding === 'stick';
     }
@@ -376,6 +379,23 @@ function HeldItems({ limbs }: { limbs: RefObject<Limbs> }) {
         <mesh position={[0.04, 0.12, 0]} rotation={[0, 0, -0.7]}>
           <cylinderGeometry args={[0.01, 0.012, 0.14, 4]} />
           <Mat color="#7a5533" />
+        </mesh>
+      </group>
+      <group
+        position={[0.06, -0.42, 0.05]}
+        visible={false}
+        ref={(g) => {
+          limbs.current.seeds = g;
+        }}
+      >
+        {/* A little cloth pouch of birdseed, tied at the top. */}
+        <mesh scale={[1, 0.85, 1]}>
+          <sphereGeometry args={[0.075, 8, 6]} />
+          <Mat color="#d8c39a" />
+        </mesh>
+        <mesh position={[0, 0.07, 0]}>
+          <coneGeometry args={[0.035, 0.06, 6]} />
+          <Mat color="#b89a63" />
         </mesh>
       </group>
       <group

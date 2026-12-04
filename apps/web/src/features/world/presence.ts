@@ -7,6 +7,7 @@ import {
   CHAT_HISTORY,
   type ChatMessage,
   CLOSE_CODES,
+  type FeedView,
   MOVE_INTERVAL_MS,
   type PlayerView,
   type ServerMessage,
@@ -64,6 +65,8 @@ interface PresenceState {
   sticks: StickView[];
   /** Seat id → the cat curled up on it, for the action prompt. */
   catSeats: Record<string, string>;
+  /** Birdseed on the ground. */
+  feeds: FeedView[];
 }
 
 export type ToastKey =
@@ -75,7 +78,9 @@ export type ToastKey =
   | 'stick'
   | 'petDog'
   | 'cat'
-  | 'shoo';
+  | 'shoo'
+  | 'seeds'
+  | 'scattered';
 
 export interface AppleState extends AppleView {
   /** When it started falling (s); 0 = already on the ground when we arrived. */
@@ -116,7 +121,11 @@ export const usePresence = create<PresenceState>(() => ({
   lit: {},
   sticks: [],
   catSeats: {},
+  feeds: [],
 }));
+
+/** When each patch of seed was scattered (s), so it can fade in. */
+export const feedStarted = new Map<string, number>();
 
 /** Animal id → latest state from the server. */
 export const animals = new Map<string, AnimalTarget>();
@@ -288,6 +297,7 @@ function handle(msg: ServerMessage) {
       animals.clear();
       setAnimals(msg.world.animals);
       setSticks(msg.world.sticks);
+      usePresence.setState({ feeds: msg.world.feeds });
       const players: Record<string, PlayerView> = {};
       for (const p of msg.players) {
         players[p.id] = p;
@@ -356,11 +366,17 @@ function handle(msg: ServerMessage) {
       if (self && msg.action === 'petDog') toast('petDog');
       if (self && msg.action === 'pickCat') toast('cat');
       if (self && msg.action === 'shooCat') toast('shoo');
+      if (self && msg.action === 'takeSeeds') toast('seeds');
+      if (self && msg.action === 'throwSeeds') toast('scattered');
       usePresence.setState({ apples: [...apples.values()] });
       return;
     }
     case 'animals':
       setAnimals(msg.animals);
+      return;
+    case 'feeds':
+      for (const f of msg.feeds) if (!feedStarted.has(f.id)) feedStarted.set(f.id, nowSeconds());
+      usePresence.setState({ feeds: msg.feeds });
       return;
     case 'sticks':
       if (msg.thrown)

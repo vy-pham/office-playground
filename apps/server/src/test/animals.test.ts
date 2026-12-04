@@ -1,4 +1,4 @@
-import { type PlayerView, SEATS, STICK_SPOTS } from '@playground/shared';
+import { NESTS, type PlayerView, SEATS, SEEDS, STICK_SPOTS } from '@playground/shared';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { AnimalSim } from '../realtime/animals';
 
@@ -133,16 +133,52 @@ describe('cats', () => {
     expect([...seats.values()]).not.toContain(catId);
   });
 
-  it('wriggle free after being carried a long time', () => {
+  it('wriggle free after being carried a long time, leaving the arms empty', () => {
     const cat = animal('cat:1');
     const me = person('p1', cat.x + 0.8, cat.z);
     expect(sim.pickCat(me, 'cat:1')).toBeNull();
-    run([me], 35);
+    // The tick that lets it go reports whose hands changed, so everyone is told.
+    let reported: PlayerView[] = [];
+    for (let i = 0; i < 350 && reported.length === 0; i++) {
+      clock += 100;
+      reported = sim.tick({ players: [me] }).players;
+    }
+    expect(reported).toEqual([me]);
+    expect(me.holding).toBeNull();
     expect(cat.state).not.toBe('carried');
+    // And the person can pick something else up straight away.
+    const stick = STICK_SPOTS[0] as { x: number; z: number };
+    Object.assign(me, { x: stick.x + 0.5, z: stick.z });
+    expect(sim.pickStick(me, 'stick:0')).toBeNull();
   });
 });
 
 describe('birds', () => {
+  it('come down to peck at seed scattered from the nest, then leave when it is gone', () => {
+    const nest = NESTS[0] as { x: number; z: number };
+    const me = person('p1', nest.x + 0.9, nest.z, -Math.PI / 2);
+    expect(sim.takeSeeds(person('far', 0, 0), 'nest:0')).toBe('TOO_FAR');
+    expect(sim.takeSeeds(me, 'nest:0')).toBeNull();
+    expect(me.holding).toBe(SEEDS);
+    expect(sim.takeSeeds(me, 'nest:0')).toBe('HANDS_FULL');
+
+    const feed = sim.throwSeeds(me);
+    if (typeof feed === 'string') throw new Error(feed);
+    expect(me.holding).toBeNull();
+    expect(dist(feed, me)).toBeGreaterThan(1.5);
+
+    const birds = sim.animals.filter((a) => a.spec.kind === 'bird');
+    const eating = () => birds.filter((b) => b.state === 'peck' && dist(b, feed) < 1).length;
+    expect(run([me], 15, () => eating() >= 3)).toBe(true);
+    // Brave while eating: someone standing a couple of metres away does not scare them.
+    run([{ ...me, speed: 0 }], 3);
+    expect(eating()).toBeGreaterThanOrEqual(3);
+    // After it is eaten up they go back to their perches.
+    run([], 40);
+    expect(eating()).toBe(0);
+    expect(sim.feeds.size).toBe(0);
+  });
+
   it('fly off when someone walks up, and land somewhere else', () => {
     const bird = animal('bird:0');
     const perch = { x: bird.x, z: bird.z };

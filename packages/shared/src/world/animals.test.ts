@@ -23,7 +23,7 @@ describe('animals', () => {
 
   it('has perches on seats, lanterns, the railing and the ground, all distinct', () => {
     const kinds = new Set(PERCHES.map((p) => p.id.split(':')[1]));
-    expect([...kinds].sort()).toEqual(['ground', 'lantern', 'rail', 'seat']);
+    expect([...kinds].sort()).toEqual(['ground', 'lantern', 'nest', 'rail', 'seat']);
     expect(new Set(PERCHES.map((p) => p.id)).size).toBe(PERCHES.length);
     for (const p of PERCHES.filter((p) => p.y === 0)) {
       expect(isFree(p, PLAYER_RADIUS, COURTYARD), p.id).toBe(true);

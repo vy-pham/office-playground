@@ -6,6 +6,7 @@ import {
   type AnimalTuple,
   buildNavGrid,
   COURTYARD,
+  type FeedView,
   findPath,
   type Interactable,
   inReach,
@@ -18,6 +19,7 @@ import {
   PLAYER_RADIUS,
   type PlayerView,
   SEATS,
+  SEEDS,
   type SeatSpot,
   STICK_SPOTS,
   type StickView,
@@ -38,6 +40,11 @@ const CARRY_MS = 30_000;
 const THROW_DISTANCE = 6.5;
 /** A thrown stick is in the air this long. */
 const STICK_FLIGHT_MS = 700;
+/** Scattered birdseed lasts this long, and at most this many patches at once. */
+const FEED_MS = 25_000;
+const MAX_FEEDS = 3;
+/** How far ahead seed is scattered. */
+const SCATTER_DISTANCE = 3;
 
 let navGrid: NavGrid | null = null;
 const grid = () => {
@@ -92,6 +99,10 @@ export interface SimContext {
 export class AnimalSim {
   readonly animals: Animal[];
   readonly sticks = new Map<string, Stick>();
+  readonly feeds = new Map<string, FeedView & { until: number }>();
+  private feedSeq = 0;
+  /** People whose hands changed during a tick (a cat wriggled free). */
+  private handsChanged: PlayerView[] = [];
   private last: number;
 
   constructor(
@@ -141,6 +152,10 @@ export class AnimalSim {
     return this.animals.map((a) => this.tuple(a));
   }
 
+  feedViews(): FeedView[] {
+    return [...this.feeds.values()].map(({ until: _, ...f }) => f);
+  }
+
   stickViews(): StickView[] {
     return [...this.sticks.values()].map(({ landsAt: _, ...s }) => s);
   }
@@ -156,17 +171,34 @@ export class AnimalSim {
 
   // ── Simulation ───────────────────────────────────────────────────────────────
 
-  /** Advances everything; returns the animals that changed and whether sticks moved. */
-  tick(ctx: SimContext): { animals: AnimalTuple[]; sticks: boolean } {
+  /**
+   * Advances everything. Returns the animals that changed, whether sticks or birdseed
+   * changed, and people whose hands were emptied (so their avatar can be updated).
+   */
+  tick(ctx: SimContext): {
+    animals: AnimalTuple[];
+    sticks: boolean;
+    feeds: boolean;
+    players: PlayerView[];
+  } {
     const now = this.now();
     const dt = Math.min(0.25, (now - this.last) / 1000);
     this.last = now;
     let sticksChanged = false;
+    let feedsChanged = false;
+    for (const [id, f] of this.feeds) {
+      if (now > f.until) {
+        this.feeds.delete(id);
+        feedsChanged = true;
+      }
+    }
     for (const a of this.animals) {
       if (a.spec.kind === 'dog') sticksChanged = this.dog(a, ctx, now, dt) || sticksChanged;
       else if (a.spec.kind === 'cat') this.cat(a, ctx, now, dt);
-      else this.bird(a, ctx, now);
+      else this.bird(a, ctx, now, dt);
     }
+    const players = this.handsChanged;
+    this.handsChanged = [];
     const changed: AnimalTuple[] = [];
     for (const a of this.animals) {
       const t = this.tuple(a);
@@ -176,7 +208,7 @@ export class AnimalSim {
         changed.push(t);
       }
     }
-    return { animals: changed, sticks: sticksChanged };
+    return { animals: changed, sticks: sticksChanged, feeds: feedsChanged, players };
   }
 
   /** Walks the current route; true once it has arrived (or has no route). */
@@ -394,7 +426,12 @@ export class AnimalSim {
         a.facing = carrier.facing;
         a.y = 0;
         a.state = 'carried';
-        if (now > a.until) this.release(a, carrier, 'escape');
+        if (now > a.until) {
+          // Wriggles free: the carrier's arms are empty again (and everyone must see that).
+          this.release(a, carrier, 'escape');
+          carrier.holding = null;
+          this.handsChanged.push(carrier);
+        }
         return;
       }
       case 'onSeat': {
@@ -490,6 +527,7 @@ export class AnimalSim {
     a.seatsAfter = now + 15_000;
     if (how === 'escape') {
       a.task = 'flee';
+      a.state = 'run';
       const away = this.randomSpot(spot, 6);
       if (!away || !this.walkTo(a, away, CAT.run)) a.task = 'wander';
     } else {
@@ -499,8 +537,11 @@ export class AnimalSim {
     }
   }
 
-  /** Birds: sit on a perch, take off when someone comes close or when bored, fly to another. */
-  private bird(a: Animal, ctx: SimContext, now: number) {
+  /**
+   * Birds: sit on a perch, take off when someone comes close or when bored, fly to another.
+   * Scattered seed draws them down to peck, and while eating they are much braver.
+   */
+  private bird(a: Animal, ctx: SimContext, now: number, dt: number) {
     if (a.flight && a.perch) {
       const p = Math.min(1, (now - a.flight.start) / a.flight.duration);
       const from = a.flight.from;
@@ -516,6 +557,35 @@ export class AnimalSim {
     }
     const perch = a.perch;
     if (!perch) return;
+    const feedId = perch.id.startsWith('feed:') ? perch.id.split(':')[1] : null;
+    if (feedId) {
+      const feed = this.feeds.get(feedId);
+      const startled =
+        ctx.players.some((pl) => dist(pl, perch) < 0.9) ||
+        this.animals.some(
+          (o) => o.spec.kind === 'dog' && o.state === 'run' && dist(o, perch) < 1.5,
+        );
+      if (!feed || startled) {
+        this.takeOff(a, now, startled ? perch : null);
+        return;
+      }
+      a.state = 'peck';
+      return;
+    }
+    // Seed on the ground: most birds come down for it within a second or two.
+    if (this.feeds.size > 0 && this.random() < dt * 0.8) {
+      const feeds = [...this.feeds.values()];
+      const feed = feeds[Math.floor(this.random() * feeds.length)] as FeedView;
+      const angle = this.random() * Math.PI * 2;
+      const r = 0.25 + this.random() * 0.55;
+      this.flyTo(a, now, {
+        id: `feed:${feed.id}:${a.spec.id}`,
+        x: feed.x + Math.cos(angle) * r,
+        y: 0,
+        z: feed.z + Math.sin(angle) * r,
+      });
+      return;
+    }
     // Startled by people walking up, or by the dog running past.
     const threat =
       ctx.players.find(
@@ -557,6 +627,10 @@ export class AnimalSim {
       a.until = now + 3000;
       return;
     }
+    this.flyTo(a, now, next);
+  }
+
+  private flyTo(a: Animal, now: number, next: Perch) {
     a.flight = {
       from: { x: a.x, y: a.y, z: a.z },
       start: now,
@@ -686,6 +760,39 @@ export class AnimalSim {
     player.holding = null;
     this.release(cat, player, 'put');
     return null;
+  }
+
+  /** At the nest: a handful of birdseed (hands must be free). */
+  takeSeeds(player: PlayerView, nestId: string): ActionError | null {
+    if (player.holding) return 'HANDS_FULL';
+    const nest = interactableById(nestId);
+    if (nest?.kind !== 'nest') return 'GONE';
+    if (!inReach(player, nest, REACH_SLACK)) return 'TOO_FAR';
+    player.holding = SEEDS;
+    return null;
+  }
+
+  /** Scatters the seed a few steps ahead; the birds come down for it. */
+  throwSeeds(player: PlayerView): FeedView | ActionError {
+    if (player.holding !== SEEDS) return 'GONE';
+    const dir = { x: Math.sin(player.facing), z: Math.cos(player.facing) };
+    let spot = { x: player.x, z: player.z };
+    for (let d = SCATTER_DISTANCE; d >= 1; d -= 0.5) {
+      const p = { x: player.x + dir.x * d, z: player.z + dir.z * d };
+      if (isFree(p, 0.4, COURTYARD)) {
+        spot = p;
+        break;
+      }
+    }
+    player.holding = null;
+    if (this.feeds.size >= MAX_FEEDS) {
+      const oldest = [...this.feeds.values()].sort((a, b) => a.until - b.until)[0];
+      if (oldest) this.feeds.delete(oldest.id);
+    }
+    this.feedSeq += 1;
+    const feed = { id: `f${this.feedSeq}`, x: round(spot.x), z: round(spot.z) };
+    this.feeds.set(feed.id, { ...feed, until: this.now() + FEED_MS });
+    return feed;
   }
 
   /** Someone left: whatever they held falls to the ground. */

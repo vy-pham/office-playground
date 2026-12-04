@@ -7,6 +7,7 @@ import {
   nearbyGate,
   nearestInteractable,
   PLAYER_RADIUS,
+  SEEDS,
   type Vec2,
 } from '@playground/shared';
 import { useFrame } from '@react-three/fiber';
@@ -94,7 +95,13 @@ function followRoute(s: { x: number; z: number }, dt: number) {
 
 /** What kind of thing is in the hands, for the character's pose. */
 export const carryOf = (holding: string | null) =>
-  holding?.startsWith('stick:') ? 'stick' : holding?.startsWith('cat:') ? 'cat' : null;
+  holding === SEEDS
+    ? 'seeds'
+    : holding?.startsWith('stick:')
+      ? 'stick'
+      : holding?.startsWith('cat:')
+        ? 'cat'
+        : null;
 
 const turnTowards = (from: number, to: number, k: number) => {
   const diff = Math.atan2(Math.sin(to - from), Math.cos(to - from));

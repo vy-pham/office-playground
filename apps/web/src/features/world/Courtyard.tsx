@@ -7,6 +7,7 @@ import {
   Flat,
   Gate,
   Lantern,
+  Nest,
   NoticeBoard,
   Pavilion,
   Pond,
@@ -47,6 +48,8 @@ function PropView({ prop }: { prop: Prop }) {
       return <Pond {...prop} />;
     case 'wall':
       return <Wall {...prop} />;
+    case 'nest':
+      return <Nest {...prop} />;
   }
 }
 

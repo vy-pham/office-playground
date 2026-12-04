@@ -16,6 +16,8 @@ export type Prop =
   | { kind: 'bench'; x: number; z: number; rot: 0 | 90 }
   | { kind: 'board'; x: number; z: number }
   | { kind: 'clock'; x: number; z: number }
+  /** A bird's nest on a wooden post, with a sack of birdseed at its foot. */
+  | { kind: 'nest'; x: number; z: number }
   /** rot 0 = gate spans x and you walk through it along z; rot 90 = the other way. */
   | { kind: 'gate'; id: GateId; x: number; z: number; rot: 0 | 90; width: number }
   | { kind: 'pavilion'; x: number; z: number }
@@ -51,6 +53,7 @@ const FIXTURES: Prop[] = [
   { kind: 'wall', minX: 2.6, maxX: 23, z: 19.5 },
   { kind: 'board', x: -6.5, z: 7 },
   { kind: 'clock', x: 6.5, z: 7.5 },
+  { kind: 'nest', x: -6.2, z: 12.2 },
   { kind: 'bench', x: -3.5, z: 1.4, rot: 0 },
   { kind: 'bench', x: 3.5, z: 1.4, rot: 0 },
   { kind: 'bench', x: -8.2, z: -4, rot: 90 },
@@ -154,6 +157,8 @@ function footprint(p: Prop): Obstacle[] {
       return [{ kind: 'circle', x: p.x, z: p.z, r: 0.35 }];
     case 'clock':
       return [{ kind: 'circle', x: p.x, z: p.z, r: 0.4 }];
+    case 'nest':
+      return [{ kind: 'circle', x: p.x, z: p.z, r: 0.3 }];
     case 'bench': {
       const [hw, hd] = p.rot === 0 ? [1.0, 0.3] : [0.3, 1.0];
       return [{ kind: 'box', minX: p.x - hw, maxX: p.x + hw, minZ: p.z - hd, maxZ: p.z + hd }];

@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import type { Character } from './character';
-import type { AnimalTuple, StickView } from './world/animals';
+import type { AnimalTuple, FeedView, StickView } from './world/animals';
 import { ACTION_IDS, type ActionId, type AppleView } from './world/interactions';
 
 /**
@@ -99,6 +99,8 @@ export interface WorldState {
   apples: AppleView[];
   animals: AnimalTuple[];
   sticks: StickView[];
+  /** Birdseed on the ground. */
+  feeds: FeedView[];
 }
 
 /** A one-off animation someone plays (everyone sees it), and its effect on the world. */
@@ -107,7 +109,7 @@ export interface Emote {
   /** Who. */
   id: string;
   action: Exclude<ActionId, 'sit' | 'toggle'>;
-  /** The tree, apple, stick or animal. */
+  /** The tree, apple, stick, animal, nest, or scattered seed. */
   target: string;
   /** They turn to face the target. */
   facing: number;
@@ -143,4 +145,6 @@ export type ServerMessage =
   | { t: 'animals'; animals: AnimalTuple[] }
   /** All sticks (a handful); `thrown` animates one flying from where it was thrown. */
   | { t: 'sticks'; sticks: StickView[]; thrown?: { id: string; from: { x: number; z: number } } }
+  /** All birdseed on the ground (scattered or eaten up). */
+  | { t: 'feeds'; feeds: FeedView[] }
   | { t: 'error'; code: ActionError };

@@ -73,6 +73,13 @@ export const STICK_SPOTS: Vec2[] = [
 ];
 
 /** Places a bird can land: bench seats, lantern tops, pond railing posts, open ground. */
+/** Birdseed scattered on the ground: birds come and peck at it until it is gone. */
+export interface FeedView {
+  id: string;
+  x: number;
+  z: number;
+}
+
 export interface Perch {
   id: string;
   x: number;
@@ -88,6 +95,12 @@ const pond = COURTYARD_PROPS.find((p): p is PondProp => p.kind === 'pond');
 
 export const PERCHES: Perch[] = [
   ...SEATS.map((s) => ({ id: `perch:${s.id}`, x: s.x, y: 0.49, z: s.z, seat: s.id })),
+  ...COURTYARD_PROPS.flatMap((p) => (p.kind === 'nest' ? [p] : [])).map((n, i) => ({
+    id: `perch:nest:${i}`,
+    x: n.x,
+    y: 1.72,
+    z: n.z,
+  })),
   ...COURTYARD_PROPS.flatMap((p) => (p.kind === 'lantern' ? [p] : [])).map((l, i) => ({
     id: `perch:lantern:${i}`,
     x: l.x,

@@ -3,7 +3,7 @@ import { useFrame } from '@react-three/fiber';
 import { type RefObject, useEffect, useRef } from 'react';
 import type { Group, Mesh } from 'three';
 import { nowSeconds } from './fx';
-import { type AnimalTarget, animals, thrownSticks, usePresence } from './presence';
+import { type AnimalTarget, animals, feedStarted, thrownSticks, usePresence } from './presence';
 import { Flat } from './props/Scenery';
 import { rendered } from './rendered';
 
@@ -24,6 +24,7 @@ export function Animals() {
         ),
       )}
       <Sticks />
+      <Seeds />
     </>
   );
 }
@@ -441,6 +442,45 @@ function Bird({ spec }: { spec: AnimalSpec }) {
           </group>
         ))}
       </group>
+    </group>
+  );
+}
+
+// ── Birdseed ──────────────────────────────────────────────────────────────────
+
+const SEED_GRAINS = Array.from({ length: 26 }, (_, i) => {
+  const a = i * 2.399; // golden angle: an even, natural-looking scatter
+  const r = 0.12 + Math.sqrt(i / 26) * 0.7;
+  return [Math.cos(a) * r, Math.sin(a) * r] as const;
+});
+
+/** Seed scattered on the ground: a little spray of grains that lands as it appears. */
+function Seeds() {
+  const feeds = usePresence((s) => s.feeds);
+  return (
+    <>
+      {feeds.map((f) => (
+        <SeedPatch key={f.id} id={f.id} x={f.x} z={f.z} />
+      ))}
+    </>
+  );
+}
+
+function SeedPatch({ id, x, z }: { id: string; x: number; z: number }) {
+  const group = useRef<Group>(null);
+  useFrame(() => {
+    const start = feedStarted.get(id) ?? 0;
+    const k = Math.min(1, (nowSeconds() - start) / 0.5);
+    group.current?.scale.set(0.3 + 0.7 * k, 1, 0.3 + 0.7 * k);
+  });
+  return (
+    <group ref={group} position={[x, 0.02, z]}>
+      {SEED_GRAINS.map(([gx, gz]) => (
+        <mesh key={`${gx},${gz}`} position={[gx, 0, gz]}>
+          <sphereGeometry args={[0.025, 4, 3]} />
+          <Flat color={gx > 0 ? '#e6c45a' : '#c9a24a'} />
+        </mesh>
+      ))}
     </group>
   );
 }

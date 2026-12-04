@@ -6,6 +6,7 @@ import {
   approachPoint,
   inReach,
   LANTERNS,
+  NESTS,
   nearestInteractable,
   SEATS,
   seatPose,
@@ -48,8 +49,8 @@ describe('interactions', () => {
     }
   });
 
-  it('every lantern and tree can be walked up to from the spawn, ending within reach', () => {
-    for (const thing of [...LANTERNS, ...TREES]) {
+  it('every lantern, tree and nest can be walked up to from the spawn, ending within reach', () => {
+    for (const thing of [...LANTERNS, ...TREES, ...NESTS]) {
       const path = findPath(grid, spawn, approachPoint(thing, spawn));
       expect(path, thing.id).not.toBeNull();
       const end = path?.at(-1) ?? spawn;

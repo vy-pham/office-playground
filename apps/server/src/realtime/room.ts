@@ -34,6 +34,8 @@ const ANIMAL_ACTIONS = new Set([
   'pickCat',
   'shooCat',
   'putCat',
+  'takeSeeds',
+  'throwSeeds',
 ]);
 
 /** Chat: at most this many messages per window per person. */
@@ -116,6 +118,7 @@ export class Room {
         ...this.things.state(),
         animals: this.animals.all(),
         sticks: this.animals.stickViews(),
+        feeds: this.animals.feedViews(),
       },
     });
     this.broadcast({ t: previous ? 'update' : 'join', player: client.view }, id);
@@ -251,7 +254,8 @@ export class Room {
     fail: (code: ActionError) => void,
   ) {
     const v = client.view;
-    if (v.seat && action !== 'petDog' && action !== 'putCat') return;
+    // From a seat you can still pet the dog, put the cat down or scatter seed.
+    if (v.seat && action !== 'petDog' && action !== 'putCat' && action !== 'throwSeeds') return;
     const sim = this.animals;
     const target = sim.thing(id);
     const sticks = (thrown?: { id: string; from: { x: number; z: number } }) =>
@@ -294,6 +298,22 @@ export class Room {
         const err = sim.shooCat(v, id);
         if (err) return fail(err);
         if (target) this.emote(client, 'shooCat', target);
+        return;
+      }
+      case 'takeSeeds': {
+        const err = sim.takeSeeds(v, id);
+        if (err) return fail(err);
+        const nest = interactableById(id);
+        if (nest) this.emote(client, 'takeSeeds', nest);
+        this.broadcast({ t: 'update', player: v });
+        return;
+      }
+      case 'throwSeeds': {
+        const feed = sim.throwSeeds(v);
+        if (typeof feed === 'string') return fail(feed);
+        this.emote(client, 'throwSeeds', { id: feed.id, kind: 'nest', x: feed.x, z: feed.z, r: 0 });
+        this.broadcast({ t: 'update', player: v });
+        this.broadcast({ t: 'feeds', feeds: sim.feedViews() });
         return;
       }
       case 'putCat': {
@@ -392,9 +412,11 @@ export class Room {
   tick() {
     this.flushMoves();
     if (this.clients.size === 0) return;
-    const { animals, sticks } = this.animals.tick({ players: this.online });
+    const { animals, sticks, feeds, players } = this.animals.tick({ players: this.online });
     if (animals.length > 0) this.broadcast({ t: 'animals', animals });
     if (sticks) this.broadcast({ t: 'sticks', sticks: this.animals.stickViews() });
+    if (feeds) this.broadcast({ t: 'feeds', feeds: this.animals.feedViews() });
+    for (const player of players) this.broadcast({ t: 'update', player });
   }
 
   flushMoves() {

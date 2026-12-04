@@ -1,4 +1,4 @@
-import { lanternIdAt, type Prop, SEATS, treeIdAt } from '@playground/shared';
+import { lanternIdAt, NESTS, type Prop, SEATS, treeIdAt } from '@playground/shared';
 import { useFrame } from '@react-three/fiber';
 import { useRef } from 'react';
 import type { Group } from 'three';
@@ -91,6 +91,57 @@ function TreeApples() {
         </mesh>
       ))}
     </>
+  );
+}
+
+/** Tổ chim: a nest on a wooden post, with a sack of birdseed at its foot. */
+export function Nest({ x, z }: PropOf<'nest'>) {
+  const id = NESTS.find((n) => n.x === x && n.z === z)?.id;
+  return (
+    <group position={[x, 0, z]} userData={{ interactable: id }}>
+      <mesh position={[0, 0.8, 0]} castShadow>
+        <cylinderGeometry args={[0.06, 0.08, 1.6, 6]} />
+        <Flat color={WORLD.trunk} />
+      </mesh>
+      <mesh position={[0, 1.58, 0]} castShadow>
+        <cylinderGeometry args={[0.24, 0.24, 0.04, 8]} />
+        <Flat color={WORLD.trunk} />
+      </mesh>
+      {/* The nest: a ring of twigs with three speckled eggs. */}
+      <mesh position={[0, 1.66, 0]} rotation={[Math.PI / 2, 0, 0]} castShadow>
+        <torusGeometry args={[0.16, 0.06, 5, 10]} />
+        <Flat color="#8a6b45" />
+      </mesh>
+      <mesh position={[0, 1.62, 0]}>
+        <cylinderGeometry args={[0.14, 0.1, 0.05, 8]} />
+        <Flat color="#6e5235" />
+      </mesh>
+      {[0, 2.1, 4.2].map((a) => (
+        <mesh
+          key={a}
+          position={[Math.cos(a) * 0.06, 1.67, Math.sin(a) * 0.06]}
+          scale={[1, 1.25, 1]}
+        >
+          <sphereGeometry args={[0.035, 6, 5]} />
+          <Flat color="#cfe1e6" />
+        </mesh>
+      ))}
+      {/* Sack of seed leaning on the post. */}
+      <group position={[0.28, 0, 0.12]}>
+        <mesh position={[0, 0.17, 0]} scale={[1, 1.15, 0.9]} castShadow>
+          <sphereGeometry args={[0.17, 8, 6]} />
+          <Flat color="#d8c39a" />
+        </mesh>
+        <mesh position={[0, 0.36, 0]}>
+          <coneGeometry args={[0.08, 0.1, 6]} />
+          <Flat color="#b89a63" />
+        </mesh>
+        <mesh position={[0, 0.3, 0]} scale={[1, 0.25, 1]}>
+          <sphereGeometry args={[0.1, 8, 4]} />
+          <Flat color="#e6c45a" />
+        </mesh>
+      </group>
+    </group>
   );
 }
 

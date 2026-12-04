@@ -61,7 +61,13 @@ export function ActionPrompt() {
     return (
       <Glass className="pointer-events-auto flex animate-rise items-center gap-1 rounded-full p-1.5">
         <span className="px-3 font-semibold text-sm">
-          {t(held === 'throwStick' ? 'thing.stickHeld' : 'thing.catHeld')}
+          {t(
+            held === 'throwStick'
+              ? 'thing.stickHeld'
+              : held === 'throwSeeds'
+                ? 'thing.seedsHeld'
+                : 'thing.catHeld',
+          )}
         </span>
         <ActionButton keyLabel="F" label={t(`act.${held}` as MessageKey)} onClick={actOnHeld} />
       </Glass>

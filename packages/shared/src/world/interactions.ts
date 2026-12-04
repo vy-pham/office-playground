@@ -7,7 +7,15 @@ import { COURTYARD_BOUNDS, COURTYARD_PROPS, type Prop } from './courtyard';
  * the client uses it for prompts and click targets.
  */
 
-export type InteractableKind = 'seat' | 'lantern' | 'tree' | 'apple' | 'stick' | 'dog' | 'cat';
+export type InteractableKind =
+  | 'seat'
+  | 'lantern'
+  | 'tree'
+  | 'apple'
+  | 'stick'
+  | 'dog'
+  | 'cat'
+  | 'nest';
 
 export const ACTION_IDS = [
   'sit',
@@ -22,6 +30,8 @@ export const ACTION_IDS = [
   'pickCat',
   'shooCat',
   'putCat',
+  'takeSeeds',
+  'throwSeeds',
 ] as const;
 export type ActionId = (typeof ACTION_IDS)[number];
 
@@ -34,7 +44,11 @@ export const ACTIONS: Record<InteractableKind, ActionId[]> = {
   stick: ['pickStick'],
   dog: ['petDog'],
   cat: ['pickCat', 'shooCat'],
+  nest: ['takeSeeds'],
 };
+
+/** What is held for a `holding` value: a stick or cat id, or a handful of birdseed. */
+export const SEEDS = 'seeds';
 
 /** Things that move or come and go: matched by id prefix, not in the static list. */
 export const isDynamicKind = (kind: InteractableKind) =>
@@ -49,6 +63,7 @@ export const REACH: Record<InteractableKind, number> = {
   stick: 1.1,
   dog: 1.4,
   cat: 1.3,
+  nest: 1.3,
 };
 
 export interface Interactable {
@@ -116,7 +131,11 @@ export const TREES: Array<Interactable & { scale: number }> = COURTYARD_PROPS.fi
   scale: p.scale,
 }));
 
-const STATIC: Interactable[] = [...SEATS, ...LANTERNS, ...TREES];
+export const NESTS: Interactable[] = COURTYARD_PROPS.flatMap((p) =>
+  p.kind === 'nest' ? [p] : [],
+).map((p, i) => ({ id: `nest:${i}`, kind: 'nest' as const, x: p.x, z: p.z, r: 0 }));
+
+const STATIC: Interactable[] = [...SEATS, ...LANTERNS, ...TREES, ...NESTS];
 const BY_ID = new Map(STATIC.map((i) => [i.id, i]));
 
 export const interactableById = (id: string) => BY_ID.get(id);
@@ -144,8 +163,8 @@ export function nearestInteractable(p: Vec2, extra: Iterable<Interactable> = [])
     if (d > REACH[thing.kind]) return;
     // Small things win ties: an apple at the foot of a tree, or the cat on a seat, is what
     // you meant.
-    const score =
-      d - (thing.kind === 'seat' || thing.kind === 'lantern' || thing.kind === 'tree' ? 0 : 0.6);
+    const big = thing.kind === 'seat' || thing.kind === 'lantern' || thing.kind === 'tree';
+    const score = d - (big || thing.kind === 'nest' ? 0 : 0.6);
     if (!best || score < best.d) best = { thing, d: score };
   };
   for (const thing of STATIC) consider(thing);

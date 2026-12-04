@@ -6,6 +6,7 @@ import {
   type Interactable,
   inReach,
   interactableById,
+  SEEDS,
 } from '@playground/shared';
 import { goTo, player, route } from './input';
 import { act, animals, apples, standUp, sticks } from './presence';
@@ -40,11 +41,13 @@ export function thingById(id: string): Interactable | undefined {
 
 /** What the local player can do with what is in their hands. */
 export const heldAction = (): ActionId | null =>
-  player.holding?.startsWith('stick:')
-    ? 'throwStick'
-    : player.holding?.startsWith('cat:')
-      ? 'putCat'
-      : null;
+  player.holding === SEEDS
+    ? 'throwSeeds'
+    : player.holding?.startsWith('stick:')
+      ? 'throwStick'
+      : player.holding?.startsWith('cat:')
+        ? 'putCat'
+        : null;
 
 /**
  * Use a thing: right away if it is within reach, otherwise walk over and do it on arrival.
