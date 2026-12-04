@@ -3,6 +3,7 @@ import type { Character } from './character';
 import type { StatusView } from './status';
 import type { AnimalTuple, FeedView, StickView } from './world/animals';
 import { ACTION_IDS, type ActionId, type AppleView } from './world/interactions';
+import type { CupView, TeapotView } from './world/tea';
 
 /**
  * Realtime protocol: JSON messages over one WebSocket (`/ws` on the API server).
@@ -78,8 +79,10 @@ export interface PlayerView {
   speed: number;
   /** The seat this player sits on, if any. */
   seat: string | null;
-  /** A stick or cat in their hands. */
+  /** A stick or cat in their hands, a handful of seed, or a drink. */
   holding: string | null;
+  /** The drink in their hands, when `holding` is one. */
+  cup: CupView | null;
   status: StatusView;
   /** Tab hidden or idle for a while. */
   away: boolean;
@@ -107,6 +110,8 @@ export interface WorldState {
   sticks: StickView[];
   /** Birdseed on the ground. */
   feeds: FeedView[];
+  /** Table id → the pot of tea on it. */
+  teapots: Record<string, TeapotView>;
 }
 
 /** A one-off animation someone plays (everyone sees it), and its effect on the world. */
@@ -129,7 +134,13 @@ export type ActionError =
   | 'CAT_ON_SEAT'
   | 'HANDS_FULL'
   | 'TOO_FAR'
-  | 'GONE';
+  | 'GONE'
+  /** The tea is still steeping, or the phin still dripping. */
+  | 'NOT_READY'
+  /** No tea on the table. */
+  | 'POT_EMPTY'
+  /** There is still tea on the table: no need for another pot. */
+  | 'POT_FULL';
 
 export type ServerMessage =
   | {
@@ -153,4 +164,6 @@ export type ServerMessage =
   | { t: 'sticks'; sticks: StickView[]; thrown?: { id: string; from: { x: number; z: number } } }
   /** All birdseed on the ground (scattered or eaten up). */
   | { t: 'feeds'; feeds: FeedView[] }
+  /** A pot was brewed, poured from, emptied or cleared away. */
+  | { t: 'teapot'; table: string; pot: TeapotView | null }
   | { t: 'error'; code: ActionError };

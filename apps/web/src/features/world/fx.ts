@@ -11,7 +11,15 @@ export const fx = {
   shakes: new Map<string, number>(),
   /** Leaves falling from a tree. */
   leafBursts: [] as Array<{ tree: string; start: number; seed: number }>,
+  /** Table id → when someone last poured from its teapot (it tips over the cup). */
+  pours: new Map<string, number>(),
 };
+
+export const POUR_SECONDS = 1.5;
+
+export function pourFrom(table: string) {
+  fx.pours.set(table, nowSeconds());
+}
 
 export const nowSeconds = () => performance.now() / 1000;
 

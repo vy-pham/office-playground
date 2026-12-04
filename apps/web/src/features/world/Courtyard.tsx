@@ -15,6 +15,7 @@ import {
   Tree,
   Wall,
 } from './props/Scenery';
+import { Bamboo, CoffeeBar, TeaHouse, TeaStove, TeaTable } from './props/TeaHouse';
 
 /** Static scenery of the main courtyard, rendered from the shared layout. */
 export const Courtyard = memo(function Courtyard() {
@@ -53,6 +54,16 @@ function PropView({ prop }: { prop: Prop }) {
       return <Nest {...prop} />;
     case 'fishfood':
       return <FishFoodSack {...prop} />;
+    case 'teahouse':
+      return <TeaHouse {...prop} />;
+    case 'teatable':
+      return <TeaTable {...prop} />;
+    case 'teastove':
+      return <TeaStove {...prop} />;
+    case 'coffeebar':
+      return <CoffeeBar {...prop} />;
+    case 'bamboo':
+      return <Bamboo {...prop} />;
   }
 }
 

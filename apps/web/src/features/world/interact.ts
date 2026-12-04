@@ -7,6 +7,7 @@ import {
   type Interactable,
   inReach,
   interactableById,
+  isDrink,
   SEEDS,
 } from '@playground/shared';
 import { goTo, player, route } from './input';
@@ -42,15 +43,17 @@ export function thingById(id: string): Interactable | undefined {
 
 /** What the local player can do with what is in their hands. */
 export const heldAction = (): ActionId | null =>
-  player.holding === SEEDS
-    ? 'throwSeeds'
-    : player.holding === FISH_FOOD
-      ? 'throwFishFood'
-      : player.holding?.startsWith('stick:')
-        ? 'throwStick'
-        : player.holding?.startsWith('cat:')
-          ? 'putCat'
-          : null;
+  isDrink(player.holding)
+    ? 'drink'
+    : player.holding === SEEDS
+      ? 'throwSeeds'
+      : player.holding === FISH_FOOD
+        ? 'throwFishFood'
+        : player.holding?.startsWith('stick:')
+          ? 'throwStick'
+          : player.holding?.startsWith('cat:')
+            ? 'putCat'
+            : null;
 
 /**
  * Use a thing: right away if it is within reach, otherwise walk over and do it on arrival.
@@ -66,7 +69,9 @@ export function interactWith(id: string, action?: ActionId) {
   }
   const chosen =
     action ?? (thing.kind === 'tree' || thing.kind === 'cat' ? undefined : ACTIONS[thing.kind][0]);
-  if (!player.seat && chosen && inReach(player, thing)) {
+  // From a bench at the table you can pour without getting up.
+  const seatedOk = !player.seat || chosen === 'pourTea';
+  if (seatedOk && chosen && inReach(player, thing)) {
     act(id, chosen);
     return;
   }
@@ -74,10 +79,15 @@ export function interactWith(id: string, action?: ActionId) {
   if (goTo(approachPoint(thing, player)) && chosen) route.onArrive = { id, action: chosen };
 }
 
-/** Throw the stick / put the cat down. */
+/** Throw the stick / put the cat down / take a sip. */
 export function actOnHeld() {
   const action = heldAction();
   if (action && player.holding) act(player.holding, action);
+}
+
+/** Set the drink aside without finishing it. */
+export function putDownDrink() {
+  if (isDrink(player.holding)) act(player.holding, 'dropCup');
 }
 
 /** Arrived (or gave up) at the end of a route: do what the click asked for, if close enough. */
@@ -92,5 +102,5 @@ export function arrive(
 
 if (import.meta.env.DEV) {
   const w = window as unknown as { __playground?: Record<string, unknown> };
-  w.__playground = { ...w.__playground, interactWith, actOnHeld };
+  w.__playground = { ...w.__playground, interactWith, actOnHeld, putDownDrink };
 }

@@ -1,5 +1,6 @@
 import {
   type Character,
+  GATE_INFO,
   MAIN_ROOM,
   moonIllumination,
   moonPhaseName,
@@ -116,7 +117,7 @@ export function Hud({
         {!statusOpen && <StatusChip />}
         <Toast />
         <ActionPrompt />
-        {nearGate && nearGate !== 'main' && (
+        {nearGate && nearGate !== 'main' && !GATE_INFO[nearGate].open && (
           <Glass className="animate-rise px-5 py-3 text-center" role="status">
             {t('world.gatePrompt', { name: t(`world.gate.${nearGate}` as MessageKey) })}
           </Glass>

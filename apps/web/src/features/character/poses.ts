@@ -26,7 +26,13 @@ export type EmoteKind =
   | 'pet'
   | 'shoo'
   /** Sweeping a handful of seed out in front. */
-  | 'scatter';
+  | 'scatter'
+  /** Working at a counter: both hands forward, the right one pouring from a kettle. */
+  | 'brew'
+  /** Reaching for the teapot and pouring a cup. */
+  | 'pour'
+  /** A sip from the cup in the right hand (added on top of holding it at the chest). */
+  | 'sip';
 
 /** How long each plays (s). */
 export const EMOTE_SECONDS: Record<EmoteKind, number> = {
@@ -39,6 +45,9 @@ export const EMOTE_SECONDS: Record<EmoteKind, number> = {
   pet: 1.8,
   shoo: 1.1,
   scatter: 0.9,
+  brew: 2.2,
+  pour: 1.5,
+  sip: 2,
 };
 
 /** Which animation an action plays. */
@@ -57,6 +66,10 @@ export const ACTION_POSE: Partial<Record<ActionId, EmoteKind>> = {
   throwSeeds: 'scatter',
   takeFishFood: 'bend',
   throwFishFood: 'scatter',
+  brewTea: 'brew',
+  brewCoffee: 'brew',
+  pourTea: 'pour',
+  drink: 'sip',
 };
 
 export interface Pose {
@@ -239,6 +252,44 @@ export function poseAt(kind: EmoteKind, e: number): Pose {
         elbowR: (c.elbowR ?? 0) + (HAND_TO_MOUTH.elbow + chew) * eat,
         holding: e > 0.3 && e < total - 0.25 ? 'apple' : null,
         appleScale: 1 - 0.55 * smooth(1.2, total - 0.4, e),
+      };
+    }
+    case 'brew': {
+      // Hands on the counter; the right one tips a kettle back and forth over the pot.
+      const k = bell(0, 0.35, total - 0.4, total, e);
+      const tip = Math.sin(e * 3.2) * 0.18 * smooth(0.4, 0.7, e) * k;
+      return {
+        ...REST_POSE,
+        armR: [-1.05 * k, -0.2 * k],
+        elbowR: (-0.55 + tip) * k,
+        armL: [-0.8 * k, 0.15 * k],
+        elbowL: -0.7 * k,
+        lean: 0.12 * k,
+      };
+    }
+    case 'pour': {
+      // Reach out for the pot, tip it towards the cup, bring the hand back.
+      const k = bell(0, 0.35, total - 0.35, total, e);
+      const tip = bell(0.45, 0.65, 0.95, 1.1, e) * 0.35;
+      return {
+        ...REST_POSE,
+        armR: [-1.2 * k, -0.15 * k],
+        elbowR: (-0.3 - tip) * k,
+        armL: [-0.6 * k, 0.2 * k],
+        elbowL: -0.8 * k,
+        lean: 0.15 * k,
+      };
+    }
+    case 'sip': {
+      // From the chest up to the lips and back: the difference between the two holds.
+      const k = bell(0, 0.45, total - 0.55, total, e);
+      return {
+        ...REST_POSE,
+        armR: [
+          (HAND_TO_MOUTH.arm[0] - HAND_AT_CHEST.arm[0]) * k,
+          (HAND_TO_MOUTH.arm[1] - HAND_AT_CHEST.arm[1]) * k,
+        ],
+        elbowR: (HAND_TO_MOUTH.elbow - HAND_AT_CHEST.elbow) * k,
       };
     }
   }

@@ -3,6 +3,7 @@ import {
   buildNavGrid,
   COURTYARD,
   COURTYARD_SPAWN,
+  type CupView,
   findPath,
   type GateId,
   type InteractableKind,
@@ -56,6 +57,8 @@ export const player = {
   faceTo: null as number | null,
   /** A stick or cat in our hands (as the server says). */
   holding: null as string | null,
+  /** The drink in our hands, if `holding` is one. */
+  cup: null as CupView | null,
 };
 
 /** Click-to-move: the waypoints still ahead, and where the click landed. */

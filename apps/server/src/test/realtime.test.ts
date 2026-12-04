@@ -1,7 +1,9 @@
 import {
   ANIMALS,
   type AuthResponse,
+  approachPoint,
   CLOSE_CODES,
+  COFFEE_BARS,
   DEFAULT_CHARACTER,
   type Interactable,
   LANTERNS,
@@ -9,6 +11,9 @@ import {
   type SeatSpot,
   type ServerMessage,
   STICK_SPOTS,
+  seatPose,
+  TEA_STOVES,
+  TEA_TABLES,
   TREES,
 } from '@playground/shared';
 import request from 'supertest';
@@ -347,5 +352,73 @@ describe('things in the courtyard', () => {
     await pause();
     a.send({ t: 'act', id: tree.id, action: 'pickLeaf' });
     expect((await a.next('emote')).action).toBe('pickLeaf');
+  });
+});
+
+describe('the tea house', () => {
+  const at = (p: { x: number; z: number }) => ({ at: { x: p.x, z: p.z, facing: 0 } });
+  const pause = (ms = 350) => new Promise((r) => setTimeout(r, ms));
+  const stove = TEA_STOVES[0] as Interactable;
+  const bar = COFFEE_BARS[0] as Interactable;
+  const table = TEA_TABLES[0] as Interactable;
+  const front = (thing: Interactable) => approachPoint(thing, { x: thing.x, z: thing.z + 5 });
+
+  it('a pot brewed at the stove shows up on the table for everyone; it must steep first', async () => {
+    const a = await connect(ana, at(front(stove)));
+    await a.next('welcome');
+    const b = await connect(binh, at(approachPoint(table, { x: table.x - 5, z: table.z })));
+    await b.next('welcome');
+
+    a.send({ t: 'act', id: stove.id, action: 'brewTea' });
+    expect((await b.next('emote')).action).toBe('brewTea');
+    const brewed = await b.next('teapot');
+    expect(brewed).toMatchObject({ table: table.id, pot: { cups: 6 } });
+
+    b.send({ t: 'act', id: table.id, action: 'pourTea' });
+    expect((await b.next('error')).code).toBe('NOT_READY');
+    await pause();
+    a.send({ t: 'act', id: stove.id, action: 'brewTea' });
+    expect((await a.next('error')).code).toBe('POT_FULL');
+
+    // Newcomers see the pot too.
+    const c = await connect(await named('chi@example.com', 'Chi'));
+    expect((await c.next('welcome')).world.teapots[table.id]?.cups).toBe(6);
+  });
+
+  it('pours from the bench (but brewing needs standing up)', async () => {
+    const seat = SEATS.find((s) => s.fixed) as SeatSpot;
+    const a = await connect(ana, at(seatPose(seat, seat).stand));
+    await a.next('welcome');
+    a.send({ t: 'act', id: seat.id, action: 'sit' });
+    expect((await a.next('update')).player.seat).toBe(seat.id);
+    await pause();
+    a.send({ t: 'act', id: table.id, action: 'pourTea' });
+    expect((await a.next('error')).code).toBe('POT_EMPTY');
+  });
+
+  it('a phin coffee drips in your hands; it can be put down', async () => {
+    const a = await connect(ana, at(front(bar)));
+    await a.next('welcome');
+    const b = await connect(binh);
+    await b.next('welcome');
+
+    a.send({ t: 'act', id: bar.id, action: 'brewCoffee' });
+    const held = (await b.next('update')).player;
+    expect(held).toMatchObject({ holding: 'coffee', cup: { kind: 'coffee', sips: 4 } });
+    expect(held.cup?.readyAt).toBeGreaterThan(Date.now() + 10_000);
+
+    await pause();
+    a.send({ t: 'act', id: 'coffee', action: 'drink' });
+    expect((await a.next('error')).code).toBe('NOT_READY');
+    await pause();
+    a.send({ t: 'act', id: 'coffee', action: 'dropCup' });
+    expect((await b.next('update')).player).toMatchObject({ holding: null, cup: null });
+  });
+
+  it('refuses the stove from across the clearing', async () => {
+    const a = await connect(ana, at({ x: -12, z: -23 }));
+    await a.next('welcome');
+    a.send({ t: 'act', id: stove.id, action: 'brewTea' });
+    expect((await a.next('error')).code).toBe('TOO_FAR');
   });
 });

@@ -4,6 +4,7 @@ import {
   COURTYARD_SPAWN,
   FISH_FOOD,
   interactableById,
+  isDrink,
   moveCircle,
   nearbyGate,
   nearestInteractable,
@@ -97,15 +98,17 @@ function followRoute(s: { x: number; z: number }, dt: number) {
 
 /** What kind of thing is in the hands, for the character's pose. */
 export const carryOf = (holding: string | null) =>
-  holding === SEEDS
-    ? 'seeds'
-    : holding === FISH_FOOD
-      ? 'fishfood'
-      : holding?.startsWith('stick:')
-        ? 'stick'
-        : holding?.startsWith('cat:')
-          ? 'cat'
-          : null;
+  isDrink(holding)
+    ? holding
+    : holding === SEEDS
+      ? 'seeds'
+      : holding === FISH_FOOD
+        ? 'fishfood'
+        : holding?.startsWith('stick:')
+          ? 'stick'
+          : holding?.startsWith('cat:')
+            ? 'cat'
+            : null;
 
 const turnTowards = (from: number, to: number, k: number) => {
   const diff = Math.atan2(Math.sin(to - from), Math.cos(to - from));
@@ -214,6 +217,7 @@ export function Player({ character }: { character: Character }) {
     motion.current.action = player.emote;
     motion.current.sitting = !!player.seat;
     motion.current.carry = carryOf(player.holding);
+    motion.current.dripping = !!player.cup && Date.now() < player.cup.readyAt;
     motion.current.mood = usePresence.getState().selfAway
       ? 'away'
       : (useSession.getState().user?.status.kind ?? null);
