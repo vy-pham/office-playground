@@ -1,5 +1,6 @@
 import { MAIN_ROOM, roomPath } from '@playground/shared';
 import { create } from 'zustand';
+import { PUBLIC_URL } from '../../lib/config';
 
 /**
  * Which room the address bar points at: `/` is the main courtyard, `/r/<id>` a room.
@@ -41,4 +42,10 @@ export function forgetInvite() {
 
 /** The link to share: whoever opens it enters without the password. */
 export const inviteLink = (room: string, invite: string) =>
-  `${window.location.origin}${roomPath(room, invite)}`;
+  `${PUBLIC_URL}${roomPath(room, invite)}`;
+
+/** Opens an app link (`/r/<id>#k=…`, from a deep link or a notification) as if typed. */
+export function openPath(path: string) {
+  window.history.pushState(null, '', path);
+  useRoute.setState(parse());
+}

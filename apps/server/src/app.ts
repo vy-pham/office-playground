@@ -15,6 +15,9 @@ import { fishingRoutes } from './modules/fishing/fishing.routes';
 import { FishingService } from './modules/fishing/fishing.service';
 import { notesRoutes } from './modules/notes/notes.routes';
 import { NotesService } from './modules/notes/notes.service';
+import { sendersFromEnv } from './modules/push/from-env';
+import { pushRoutes } from './modules/push/push.routes';
+import { type PushSenders, PushService } from './modules/push/push.service';
 import { roomsRoutes } from './modules/rooms/rooms.routes';
 import { RoomsService } from './modules/rooms/rooms.service';
 import { loadUserView } from './modules/users/user-view';
@@ -28,6 +31,8 @@ export interface AppDeps {
   clock?: Clock;
   /** Per-IP rate limiting (tests turn it off). */
   rateLimit?: boolean;
+  /** Push senders; by default from the environment (FCM / APNs), none in development. */
+  push?: PushSenders;
 }
 
 export function createApp({
@@ -36,6 +41,7 @@ export function createApp({
   mailer,
   clock = systemClock,
   rateLimit: limit = true,
+  push: pushSenders = sendersFromEnv(env),
 }: AppDeps) {
   const app = express();
   app.disable('x-powered-by');
@@ -74,13 +80,27 @@ export function createApp({
   app.use(authRoutes(auth, authLimiter));
   // The hub asks the rooms service who may enter; the service asks the hub who is online.
   let rooms: RoomsService | null = null;
+  const canEnter = async (userId: string, roomId: string) =>
+    rooms ? rooms.canEnter(userId, roomId) : ('missing' as const);
+  // Pushes happen after the reply; a failure there must not reach the request.
+  const quietly = (work: Promise<void>) =>
+    void work.catch((err) => console.error('[push]', err instanceof Error ? err.message : err));
+  const push = new PushService({
+    db,
+    clock,
+    senders: pushSenders,
+    isOnline: (id) => realtime.isOnline(id),
+    canEnter,
+    log: env.NODE_ENV === 'development' ? (line) => console.log(line) : undefined,
+  });
   const fishing = new FishingService({ db, clock });
   const realtime = new RealtimeHub({
     fishing,
     clock,
     tokens,
     loadUser: (id) => loadUserView(db, id, clock()),
-    canEnter: async (userId, roomId) => (rooms ? rooms.canEnter(userId, roomId) : 'missing'),
+    canEnter,
+    onChat: (roomId, m) => quietly(push.chatSaid(roomId, m.from, m.name, m.text)),
   });
   rooms = new RoomsService({
     db,
@@ -94,11 +114,13 @@ export function createApp({
   const notes = new NotesService({
     db,
     clock,
-    canEnter: async (userId, roomId) => (rooms ? rooms.canEnter(userId, roomId) : 'missing'),
+    canEnter,
     changed: (roomId) => realtime.notesChanged(roomId),
+    pinned: (roomId, userId, text) => quietly(push.notePinned(roomId, userId, text)),
   });
   app.use(fishingRoutes(fishing, authenticate(tokens)));
   app.use(notesRoutes(notes, authenticate(tokens)));
+  app.use(pushRoutes(push, authenticate(tokens)));
   app.use(roomsRoutes(rooms, authenticate(tokens), authLimiter));
   app.use(
     usersRoutes(db, authenticate(tokens), clock, (userId) => void realtime.userChanged(userId)),

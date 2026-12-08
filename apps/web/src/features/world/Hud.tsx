@@ -74,7 +74,7 @@ export function Hud({
   }, []);
 
   return (
-    <div className="pointer-events-none absolute inset-0 flex flex-col justify-between p-3 sm:p-5">
+    <div className="safe-pad pointer-events-none absolute inset-0 flex flex-col justify-between">
       <div className="flex flex-col-reverse items-start gap-3 sm:flex-row sm:justify-between">
         <Greeting name={user.displayName ?? ''} area={area} />
         <div className="flex flex-col items-end gap-2 self-end sm:self-auto">

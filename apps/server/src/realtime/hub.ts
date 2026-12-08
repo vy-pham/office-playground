@@ -1,5 +1,6 @@
 import type { Server } from 'node:http';
 import {
+  type ChatMessage,
   CLOSE_CODES,
   type ClientMessage,
   ClientMessageSchema,
@@ -33,6 +34,8 @@ export interface RealtimeDeps {
   fishing?: FishStore;
   /** The app clock, for timed statuses (tests move it by hand). */
   clock?: () => Date;
+  /** Every chat line said in any room. */
+  onChat?: (roomId: string, message: ChatMessage) => void;
 }
 
 /**
@@ -77,10 +80,22 @@ export class RealtimeHub {
   room(id: string): Room {
     let room = this.rooms.get(id);
     if (!room) {
-      room = new Room(id, this.now, this.deps.random, this.deps.fishing);
+      const onChat = this.deps.onChat;
+      room = new Room(
+        id,
+        this.now,
+        this.deps.random,
+        this.deps.fishing,
+        onChat && ((message) => onChat(id, message)),
+      );
       this.rooms.set(id, room);
     }
     return room;
+  }
+
+  /** Is this person connected (in any room)? */
+  isOnline(userId: string): boolean {
+    return this.clients.has(userId);
   }
 
   /** People in a room right now. */

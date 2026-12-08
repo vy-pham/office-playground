@@ -2,7 +2,8 @@ import type { AuthResponse, UserView } from '@playground/shared';
 import { create } from 'zustand';
 import { createApiClient } from '../lib/api';
 import { API_URL } from '../lib/config';
-import { localTokenStorage } from '../lib/token-storage';
+import { isNative } from '../lib/platform';
+import { localTokenStorage, secureTokenStorage } from '../lib/token-storage';
 
 type Status = 'loading' | 'signedOut' | 'signedIn';
 
@@ -23,7 +24,18 @@ const onSession = (auth: AuthResponse | null) =>
     auth ? { status: 'signedIn', user: auth.user } : { status: 'signedOut', user: null },
   );
 
-export const api = createApiClient({ baseUrl: API_URL, storage: localTokenStorage, onSession });
+const signOutHooks: Array<() => Promise<void>> = [];
+/** Work to do while still signed in, right before signing out. */
+export const beforeSignOut = (hook: () => Promise<void>) => signOutHooks.push(hook);
+
+export const api = createApiClient({
+  baseUrl: API_URL,
+  storage: isNative ? secureTokenStorage : localTokenStorage,
+  onSession,
+  beforeSignOut: async () => {
+    await Promise.all(signOutHooks.map((hook) => hook().catch(() => undefined)));
+  },
+});
 
 /** Restores a saved session once at startup. */
 export async function bootSession() {

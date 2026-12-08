@@ -1,0 +1,5 @@
+# Keep Windows/Unix scripts runnable after checkout.
+*.bat text eol=crlf
+gradlew text eol=lf
+*.jar binary
+*.png binary

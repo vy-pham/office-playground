@@ -26,6 +26,18 @@ const EnvSchema = z
     MAIL_FROM: z.string().default('Office Playground <no-reply@localhost>'),
     ALLOWED_EMAIL_DOMAINS: csv,
     TRUST_PROXY: z.coerce.number().int().default(0),
+    /** Push to Android: the Firebase service-account JSON (as is or base64). */
+    FCM_SERVICE_ACCOUNT: z.string().optional(),
+    /** Push to iOS: an APNs auth key (.p8) and the app's bundle id. */
+    APNS_KEY_ID: z.string().optional(),
+    APNS_TEAM_ID: z.string().optional(),
+    APNS_PRIVATE_KEY: z.string().optional(),
+    APNS_BUNDLE_ID: z.string().optional(),
+    /** false = the sandbox server (apps run from Xcode); true for TestFlight / App Store. */
+    APNS_PRODUCTION: z
+      .enum(['true', 'false', '1', '0'])
+      .default('false')
+      .transform((v) => v === 'true' || v === '1'),
   })
   .superRefine((env, ctx) => {
     if (env.NODE_ENV !== 'production') return;

@@ -18,6 +18,8 @@ export interface ApiClientOptions {
   storage: TokenStorage;
   /** Called whenever the signed-in session changes (null = signed out). */
   onSession: (auth: AuthResponse | null) => void;
+  /** Runs while still signed in, just before signing out (e.g. removing the push token). */
+  beforeSignOut?: () => Promise<void>;
 }
 
 export type ApiClient = ReturnType<typeof createApiClient>;
@@ -27,7 +29,7 @@ export type ApiClient = ReturnType<typeof createApiClient>;
  * it shortly before it expires (or after a 401). Concurrent refreshes share one request,
  * because each refresh token can be used only once.
  */
-export function createApiClient({ baseUrl, storage, onSession }: ApiClientOptions) {
+export function createApiClient({ baseUrl, storage, onSession, beforeSignOut }: ApiClientOptions) {
   let accessToken: string | null = null;
   let accessTokenExpiresAt = 0;
   let refreshing: Promise<boolean> | null = null;
@@ -113,6 +115,7 @@ export function createApiClient({ baseUrl, storage, onSession }: ApiClientOption
     publicRequest: <T>(path: string, body: unknown) => raw(path, 'POST', body) as Promise<T>,
     signIn: applyAuth,
     async signOut() {
+      await beforeSignOut?.().catch(() => undefined);
       const refreshToken = await storage.get();
       if (refreshToken) await raw('/auth/logout', 'POST', { refreshToken }).catch(() => undefined);
       await clearAuth();
