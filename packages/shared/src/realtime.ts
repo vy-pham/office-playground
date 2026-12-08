@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import type { Character } from './character';
 import type { StatusView } from './status';
+import { type VoiceState, VoiceStateSchema } from './voice';
 import type { AnimalTuple, FeedView, StickView } from './world/animals';
 import type { CatchView, FishingView } from './world/fishing';
 import { ACTION_IDS, type ActionId, type AppleView } from './world/interactions';
@@ -68,6 +69,8 @@ export const ClientMessageSchema = z.discriminatedUnion('t', [
   z.object({ t: z.literal('stand') }),
   /** The tab was hidden or idle for a while (or is back). */
   z.object({ t: z.literal('away'), away: z.boolean() }),
+  /** Joined / left voice chat, or (un)muted the microphone. */
+  z.object({ t: z.literal('voice'), state: VoiceStateSchema }),
 ]);
 export type ClientMessage = z.infer<typeof ClientMessageSchema>;
 
@@ -93,6 +96,8 @@ export interface PlayerView {
   away: boolean;
   /** Their time zone (IANA), for "their local time". */
   tz: string | null;
+  /** In voice chat, and whether their microphone is on. */
+  voice: VoiceState;
 }
 
 export interface ChatMessage {

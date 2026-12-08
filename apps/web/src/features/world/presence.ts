@@ -19,6 +19,7 @@ import {
   type StatusKind,
   type StickView,
   type TeapotView,
+  type VoiceState,
 } from '@playground/shared';
 import { create } from 'zustand';
 import { API_URL } from '../../lib/config';
@@ -78,6 +79,8 @@ interface PresenceState {
   feeds: FeedView[];
   /** We are shown as away (tab hidden or idle). */
   selfAway: boolean;
+  /** In voice chat (and with the microphone on)? Others see it on our name tag. */
+  selfVoice: VoiceState;
   /** Table id → the pot of tea on it. */
   teapots: Record<string, TeapotView>;
   /** What is in our hands (for the prompt: sips left, a phin still dripping). */
@@ -163,6 +166,7 @@ export const usePresence = create<PresenceState>(() => ({
   catSeats: {},
   feeds: [],
   selfAway: false,
+  selfVoice: 'off',
   teapots: {},
   cup: null,
   fishing: null,
@@ -368,6 +372,9 @@ function handle(msg: ServerMessage) {
         // Still away after a reconnect: say so once we are in.
         queueMicrotask(() => socket?.send(JSON.stringify({ t: 'away', away: true })));
       }
+      const voice = usePresence.getState().selfVoice;
+      if (voice !== 'off')
+        queueMicrotask(() => socket?.send(JSON.stringify({ t: 'voice', state: voice })));
       usePresence.setState({
         status: 'online',
         selfId: you.id,
@@ -616,6 +623,13 @@ export function setAway(away: boolean) {
   if (usePresence.getState().selfAway === away) return;
   usePresence.setState({ selfAway: away });
   if (online()) socket?.send(JSON.stringify({ t: 'away', away }));
+}
+
+/** Joined / left voice, or (un)muted: tell the room (sent again after a reconnect). */
+export function setVoiceState(state: VoiceState) {
+  if (usePresence.getState().selfVoice === state) return;
+  usePresence.setState({ selfVoice: state });
+  if (online()) socket?.send(JSON.stringify({ t: 'voice', state }));
 }
 
 /** Use something (the server checks range and answers for everyone). */

@@ -11,6 +11,7 @@ const STATUS: Partial<Record<ErrorCode, number>> = {
   RATE_LIMITED: 429,
   RESEND_TOO_SOON: 429,
   INTERNAL: 500,
+  UNAVAILABLE: 503,
 };
 
 /** Throw from services; the error middleware turns it into an `AppErrorBody`. */

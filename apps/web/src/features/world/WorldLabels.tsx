@@ -4,6 +4,7 @@ import {
   type StatusView,
   TEA_TABLES,
   type TeapotView,
+  type VoiceState,
 } from '@playground/shared';
 import { useEffect, useState } from 'react';
 import { useT } from '../../i18n';
@@ -12,6 +13,7 @@ import { useSession } from '../../stores/session';
 import { WorldLabel } from './labels';
 import { type Bubble, usePresence } from './presence';
 import { STATUS_EMOJI } from './StatusPanel';
+import { useVoice } from './voice';
 
 const GATES = COURTYARD_PROPS.flatMap((p) => (p.kind === 'gate' && p.id !== 'main' ? [p] : []));
 
@@ -23,6 +25,8 @@ export function WorldLabels({ selfName }: { selfName: string }) {
   const selfId = usePresence((s) => s.selfId);
   const selfAway = usePresence((s) => s.selfAway);
   const selfStatus = useSession((s) => s.user?.status);
+  const selfVoice = usePresence((s) => s.selfVoice);
+  const speaking = useVoice((s) => s.speaking);
   return (
     <div className="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden>
       {GATES.map((g) => (
@@ -40,7 +44,14 @@ export function WorldLabels({ selfName }: { selfName: string }) {
       ))}
       {Object.values(players).map((p) => (
         <WorldLabel key={p.id} id={`p:${p.id}`}>
-          <NameTag name={p.name} bubble={bubbles[p.id]} status={p.status} away={p.away} />
+          <NameTag
+            name={p.name}
+            bubble={bubbles[p.id]}
+            status={p.status}
+            away={p.away}
+            voice={p.voice}
+            speaking={!!speaking[p.id]}
+          />
         </WorldLabel>
       ))}
       {/* Last, so your own tag is drawn over anyone standing behind you. */}
@@ -50,6 +61,8 @@ export function WorldLabels({ selfName }: { selfName: string }) {
           bubble={selfId ? bubbles[selfId] : undefined}
           status={selfStatus}
           away={selfAway}
+          voice={selfVoice}
+          speaking={!!selfId && !!speaking[selfId]}
           self
         />
       </WorldLabel>
@@ -85,12 +98,16 @@ function NameTag({
   self,
   status,
   away,
+  voice = 'off',
+  speaking,
 }: {
   name: string;
   bubble?: Bubble;
   self?: boolean;
   status?: StatusView;
   away?: boolean;
+  voice?: VoiceState;
+  speaking?: boolean;
 }) {
   // Away wins; "working" is the normal state and needs no badge.
   const badge = away
@@ -112,10 +129,15 @@ function NameTag({
       <div
         className={`flex items-center gap-1.5 whitespace-nowrap rounded-full px-3 py-1 font-semibold text-sm shadow ${
           self ? 'bg-ink text-cream' : 'bg-paper/90 text-ink'
-        } ${away ? 'opacity-60' : ''}`}
+        } ${away ? 'opacity-60' : ''} ${speaking ? 'ring-2 ring-[#6fcf7a] ring-offset-1 ring-offset-transparent' : ''}`}
       >
         {badge && <span className="-ml-0.5 text-xs">{badge}</span>}
         {name}
+        {voice !== 'off' && (
+          <span className={`-mr-1 text-xs ${voice === 'muted' ? 'opacity-50 grayscale' : ''}`}>
+            {voice === 'muted' ? '🔇' : '🎙️'}
+          </span>
+        )}
       </div>
     </div>
   );

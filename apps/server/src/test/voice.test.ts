@@ -1,0 +1,124 @@
+import { type AuthResponse, DEFAULT_CHARACTER } from '@playground/shared';
+import { decodeJwt, jwtVerify } from 'jose';
+import request from 'supertest';
+import { afterEach, describe, expect, it } from 'vitest';
+import WebSocket from 'ws';
+import { startTestApp } from './helpers';
+
+const LIVEKIT = {
+  LIVEKIT_URL: 'wss://voice.example.com',
+  LIVEKIT_API_KEY: 'APIkey123',
+  // Made up for the test (and long enough for HS256).
+  LIVEKIT_API_SECRET: 'x'.repeat(40),
+};
+
+let t: Awaited<ReturnType<typeof startTestApp>>;
+const sockets: WebSocket[] = [];
+
+afterEach(async () => {
+  for (const ws of sockets.splice(0)) ws.terminate();
+  await t.close();
+});
+
+const as = (auth: AuthResponse) => ({
+  get: (path: string) =>
+    request(t.app).get(path).set('authorization', `Bearer ${auth.accessToken}`),
+  post: (path: string, body: object = {}) =>
+    request(t.app).post(path).set('authorization', `Bearer ${auth.accessToken}`).send(body),
+});
+
+const named = async (email: string, name: string) => {
+  const auth = await t.signIn(email);
+  await request(t.app)
+    .patch('/me')
+    .set('authorization', `Bearer ${auth.accessToken}`)
+    .send({ displayName: name })
+    .expect(200);
+  await request(t.app)
+    .put('/me/character')
+    .set('authorization', `Bearer ${auth.accessToken}`)
+    .send({ character: DEFAULT_CHARACTER })
+    .expect(200);
+  return auth;
+};
+
+describe('voice', () => {
+  it('is off without a LiveKit server', async () => {
+    t = await startTestApp();
+    const ana = await named('ana@example.com', 'Ana');
+    expect((await as(ana).get('/voice').expect(200)).body).toEqual({ enabled: false });
+    const res = await as(ana).post('/rooms/main/voice-token').expect(503);
+    expect(res.body.code).toBe('UNAVAILABLE');
+  });
+
+  it('gives members a microphone-only token for the room channel', async () => {
+    t = await startTestApp(LIVEKIT);
+    const ana = await named('ana@example.com', 'Ana');
+    const binh = await named('binh@example.com', 'Bình');
+    expect((await as(ana).get('/voice').expect(200)).body).toEqual({ enabled: true });
+    await request(t.app).post('/rooms/main/voice-token').expect(401);
+
+    const res = await as(ana).post('/rooms/main/voice-token').expect(200);
+    expect(res.body).toMatchObject({ url: LIVEKIT.LIVEKIT_URL, room: 'playground-main' });
+    const { payload } = await jwtVerify(
+      res.body.token,
+      new TextEncoder().encode(LIVEKIT.LIVEKIT_API_SECRET),
+    );
+    expect(payload).toMatchObject({
+      iss: LIVEKIT.LIVEKIT_API_KEY,
+      sub: ana.user.id,
+      name: 'Ana',
+      video: {
+        room: 'playground-main',
+        roomJoin: true,
+        canPublish: true,
+        canSubscribe: true,
+        canPublishData: false,
+        canPublishSources: ['microphone'],
+      },
+    });
+    expect((payload.exp ?? 0) - (payload.iat ?? 0)).toBe(2 * 60 * 60);
+
+    // A private room: members only.
+    await as(ana).post('/rooms', { id: 'team', password: 'secret' }).expect(201);
+    await as(binh).post('/rooms/team/voice-token').expect(403);
+    await as(binh).post('/rooms/nope/voice-token').expect(404);
+    await as(binh).post('/rooms/team/join', { password: 'secret' }).expect(200);
+    const team = await as(binh).post('/rooms/team/voice-token').expect(200);
+    expect(decodeJwt(team.body.token)).toMatchObject({
+      sub: binh.user.id,
+      video: { room: 'playground-team' },
+    });
+  });
+
+  it('shows who is in voice to the room', async () => {
+    t = await startTestApp(LIVEKIT);
+    const url = await t.listen();
+    const ana = await named('ana@example.com', 'Ana');
+    const binh = await named('binh@example.com', 'Bình');
+    const open = async (auth: AuthResponse) => {
+      const ws = new WebSocket(url);
+      sockets.push(ws);
+      const inbox: Array<{ t: string; player?: { id: string; voice: string } }> = [];
+      ws.on('message', (d) => inbox.push(JSON.parse(d.toString())));
+      await new Promise((r) => ws.once('open', r));
+      ws.send(JSON.stringify({ t: 'hello', token: auth.accessToken }));
+      const until = async (pred: () => boolean) => {
+        for (let i = 0; i < 100 && !pred(); i++) await new Promise((r) => setTimeout(r, 20));
+        expect(pred()).toBe(true);
+      };
+      await until(() => inbox.some((m) => m.t === 'welcome'));
+      return { ws, inbox, until };
+    };
+    const a = await open(ana);
+    const b = await open(binh);
+    a.ws.send(JSON.stringify({ t: 'voice', state: 'on' }));
+    await b.until(() =>
+      b.inbox.some(
+        (m) => m.t === 'update' && m.player?.id === ana.user.id && m.player.voice === 'on',
+      ),
+    );
+    a.ws.send(JSON.stringify({ t: 'voice', state: 'loud' }));
+    await a.until(() => a.ws.readyState === WebSocket.CLOSED);
+  });
+});
