@@ -113,6 +113,8 @@ export class Room {
     private readonly now: () => number,
     random: () => number = Math.random,
     private readonly fish?: FishStore,
+    /** Told about every chat line (for push notifications to people who are away). */
+    private readonly onChat?: (message: ChatMessage) => void,
   ) {
     this.angling = new Angling(now, random);
     this.things = new CourtyardThings(now, random);
@@ -638,6 +640,7 @@ export class Room {
     this.chat.push(message);
     if (this.chat.length > CHAT_HISTORY) this.chat.splice(0, this.chat.length - CHAT_HISTORY);
     this.broadcast({ t: 'chat', message });
+    this.onChat?.(message);
   }
 
   // ── Broadcasting ────────────────────────────────────────────────────────────

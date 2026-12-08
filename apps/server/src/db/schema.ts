@@ -143,3 +143,18 @@ export const notes = pgTable(
   },
   (t) => [index('notes_room_idx').on(t.roomId, t.createdAt)],
 );
+
+/** Mobile devices that get push notifications (FCM token on Android, APNs token on iOS). */
+export const pushTokens = pgTable(
+  'push_tokens',
+  {
+    token: text('token').primaryKey(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    platform: text('platform', { enum: ['android', 'ios'] }).notNull(),
+    createdAt: timestamptz('created_at').notNull().defaultNow(),
+    updatedAt: timestamptz('updated_at').notNull().defaultNow(),
+  },
+  (t) => [index('push_tokens_user_idx').on(t.userId)],
+);

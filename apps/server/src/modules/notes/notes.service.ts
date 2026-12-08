@@ -21,6 +21,8 @@ export interface NotesDeps {
   canEnter: (userId: string, roomId: string) => Promise<'ok' | 'forbidden' | 'missing'>;
   /** Tell everyone in the room the board changed. */
   changed: (roomId: string) => void;
+  /** A new note went up (push notifications). */
+  pinned?: (roomId: string, userId: string, text: string) => void;
 }
 
 /** The notice board of each room: pin a note, take yours (or any, in your room) down. */
@@ -87,6 +89,7 @@ export class NotesService {
         ),
       );
     this.deps.changed(roomId);
+    this.deps.pinned?.(roomId, userId, body.text);
   }
 
   async remove(userId: string, id: string): Promise<void> {

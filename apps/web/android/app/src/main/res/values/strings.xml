@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Office Playground</string>
+    <string name="title_activity_main">Office Playground</string>
+    <string name="package_name">com.officeplayground.app</string>
+    <string name="custom_url_scheme">com.officeplayground.app</string>
+</resources>

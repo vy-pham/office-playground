@@ -87,7 +87,7 @@ export default function CharacterEditor({
   );
 
   return (
-    <div className="fixed inset-0 z-50 flex items-stretch justify-center bg-ink/45 backdrop-blur-sm sm:items-center sm:p-6">
+    <div className="safe-pad safe-pad-0 fixed inset-0 z-50 flex items-stretch justify-center bg-ink/45 backdrop-blur-sm sm:items-center">
       <div
         role="dialog"
         aria-modal="true"

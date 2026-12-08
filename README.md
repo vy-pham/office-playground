@@ -2,7 +2,7 @@
 
 Không gian 3D low-poly trên trình duyệt (và app mobile) cho đồng nghiệp làm việc remote: tạo nhân vật, đi dạo trong khu vườn, ngồi uống trà, câu cá, trò chuyện.
 
-Hiện có: **đăng nhập / đăng ký bằng mã gửi qua email**, đặt tên hiển thị, **tạo nhân vật 3D** (da, mắt, lông mày, miệng, râu, tóc, trang phục, phụ kiện), **đi dạo trong sân chính** (click chuột trái để đi tới, tự tìm đường; giữ chuột phải để xoay/ngẩng camera; WASD / phím mũi tên, Shift chạy; chạm hoặc joystick trên điện thoại), **ngày/đêm theo giờ thật**, **nhiều người cùng lúc** (thấy nhau đi lại, chat và bong bóng lời nói, danh sách People), **tương tác với đồ vật** (ngồi ghế đá, bật/tắt đèn, ôm cây, nhặt lá, đá cây rơi táo), **phòng riêng** có mật khẩu và link mời, **động vật** (chó nhặt cành cây, mèo nằm ghế, chim bay đậu), **trạng thái làm việc** (tập trung, họp, nghỉ, tự vắng mặt), song ngữ VI/EN. Lộ trình các phần tiếp theo ở [docs/roadmap.md](docs/roadmap.md).
+Hiện có: **đăng nhập / đăng ký bằng mã gửi qua email**, đặt tên hiển thị, **tạo nhân vật 3D** (da, mắt, lông mày, miệng, râu, tóc, trang phục, phụ kiện), **đi dạo trong sân chính** (click chuột trái để đi tới, tự tìm đường; giữ chuột phải để xoay/ngẩng camera; WASD / phím mũi tên, Shift chạy; chạm hoặc joystick trên điện thoại), **ngày/đêm theo giờ thật**, **nhiều người cùng lúc** (thấy nhau đi lại, chat và bong bóng lời nói, danh sách People), **tương tác với đồ vật** (ngồi ghế đá, bật/tắt đèn, ôm cây, nhặt lá, đá cây rơi táo), **phòng riêng** có mật khẩu và link mời, **động vật** (chó nhặt cành cây, mèo nằm ghế, chim bay đậu), **trạng thái làm việc** (tập trung, họp, nghỉ, tự vắng mặt), **app iOS/Android** (Capacitor, token trong Keychain/Keystore, thông báo đẩy khi được nhắc tên), song ngữ VI/EN. Lộ trình các phần tiếp theo ở [docs/roadmap.md](docs/roadmap.md).
 
 ## Cấu trúc
 
@@ -75,9 +75,10 @@ Migration tự chạy khi server khởi động.
 5. `POST /auth/logout { refreshToken }`.
 6. `GET /me`, `PATCH /me { displayName?, locale? }`, `PUT /me/character { character }`, `PUT /me/status { kind, note?, minutes? }`.
 7. Phòng: `GET /rooms`, `POST /rooms { id, password }`, `POST /rooms/:id/join { password? | invite? }`, `GET /rooms/:id/invite`, `DELETE /rooms/:id`. Mật khẩu phòng lưu dạng scrypt; ai đã vào một lần (bằng mật khẩu hoặc link) thành thành viên.
-8. Realtime: mở WebSocket tới `/ws` rồi gửi `{ t: 'hello', token, room? }` trong 5 giây (phòng khác sân chính phải là thành viên). Giao thức nằm ở `packages/shared/src/realtime.ts`.
+8. Push (app mobile): `PUT /me/push-token { token, platform: 'android' | 'ios' }`, `DELETE /me/push-token { token }`.
+9. Realtime: mở WebSocket tới `/ws` rồi gửi `{ t: 'hello', token, room? }` trong 5 giây (phòng khác sân chính phải là thành viên). Giao thức nằm ở `packages/shared/src/realtime.ts`.
 
-Mã đăng nhập được lưu dạng HMAC, refresh token dạng SHA-256. Web giữ access token trong bộ nhớ và refresh token trong localStorage; app mobile sẽ dùng Keychain/Keystore qua interface `TokenStorage`.
+Mã đăng nhập được lưu dạng HMAC, refresh token dạng SHA-256. Access token chỉ nằm trong bộ nhớ. Refresh token: web giữ trong localStorage, app mobile giữ trong iOS Keychain / Android Keystore (`secureTokenStorage`).
 
 ## Cấu hình server
 
@@ -85,3 +86,33 @@ Xem [apps/server/.env.example](apps/server/.env.example). Khi `NODE_ENV=producti
 
 - `ALLOWED_EMAIL_DOMAINS=congty.com`: chỉ cho email công ty đăng nhập.
 - `SMTP_URL`: dùng được với mọi dịch vụ SMTP (Resend, SES, Google Workspace, Microsoft 365…).
+- `CORS_ORIGINS`: thêm `capacitor://localhost,https://localhost` để app iOS / Android gọi được API.
+- Push: `FCM_SERVICE_ACCOUNT` (Android), `APNS_KEY_ID`, `APNS_TEAM_ID`, `APNS_PRIVATE_KEY`, `APNS_BUNDLE_ID`, `APNS_PRODUCTION` (iOS). Xem phần "App mobile".
+
+## App mobile (iOS / Android)
+
+App đóng gói chính web app bằng **Capacitor** (`apps/web/android`, `apps/web/ios`). Khác với bản web:
+
+- Refresh token nằm trong **Keychain** (iOS) / **Keystore** (Android). Android tắt Auto Backup để token không bị sao lưu.
+- **Thông báo đẩy**: khi bạn không ở trong playground mà có người viết `@Tên bạn` trong chat (ở sân chính hoặc phòng bạn vào được), hoặc có giấy mới ghim lên bảng ở phòng riêng của bạn. Mỗi phòng tối đa 1 thông báo nhắc tên mỗi 30 giây, 1 thông báo bảng ghim mỗi phút. Chạm vào thông báo thì mở đúng phòng đó.
+- Nút **Back** của Android đóng bảng / hộp thoại đang mở, rồi về phòng trước, rồi thu nhỏ app.
+- **Link mời** mở app: `officeplayground://r/<id>#k=<mã>`. Link chia sẻ trong app là địa chỉ web (`VITE_PUBLIC_URL`, mặc định là origin của API).
+- Giao diện chừa chỗ cho tai thỏ, thanh trạng thái, thanh home.
+
+**Build** (cần Android Studio cho Android; Xcode trên macOS cho iOS):
+
+```bash
+cd apps/web
+VITE_API_URL=https://play.congty.com/api VITE_PUSH=1 pnpm mobile:sync   # build web + chép vào android/ios
+pnpm android    # mở Android Studio
+pnpm ios        # mở Xcode
+```
+
+`VITE_API_URL` phải là địa chỉ https tuyệt đối của API. Thử trên điện thoại khi đang phát triển (live reload): `CAP_SERVER_URL=http://<IP máy>:5173 pnpm exec cap run android`. App id mặc định là `com.officeplayground.app`, đổi bằng `CAP_APP_ID` trước khi `cap sync` lần đầu.
+
+**Bật push** (`VITE_PUSH=1` khi build; không có thì app không xin quyền thông báo):
+
+- Android: tạo project Firebase, thêm app Android cùng app id, tải `google-services.json` vào `apps/web/android/app/` (không commit). Trên server đặt `FCM_SERVICE_ACCOUNT` = JSON service account (nguyên văn hoặc base64) có quyền Firebase Cloud Messaging. **Đừng build với `VITE_PUSH=1` khi chưa có `google-services.json`**: Android sẽ crash lúc đăng ký push.
+- iOS: trong Xcode bật capability **Push Notifications**. Tạo APNs Auth Key (.p8) ở Apple Developer, rồi trên server đặt `APNS_KEY_ID`, `APNS_TEAM_ID`, `APNS_PRIVATE_KEY` (nội dung file .p8, xuống dòng viết `
+`), `APNS_BUNDLE_ID` (= app id), `APNS_PRODUCTION=true` cho TestFlight / App Store (`false` khi chạy từ Xcode).
+- Server chưa cấu hình thì không gửi gì (khi dev, server ghi ra log thông báo nào lẽ ra đã được gửi).

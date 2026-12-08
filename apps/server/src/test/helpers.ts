@@ -6,6 +6,18 @@ import { createApp } from '../app';
 import { loadEnv } from '../config/env';
 import { type Database, openDatabase } from '../db/client';
 import type { Mailer, MailMessage } from '../mail/mailer';
+import type { PushSenders } from '../modules/push/push.service';
+import type { PushMessage, PushSender, SendResult } from '../modules/push/senders';
+
+/** Records pushes instead of sending them; `result` decides what the "server" answers. */
+export class FakePushSender implements PushSender {
+  readonly sent: Array<{ token: string; message: PushMessage }> = [];
+  result: SendResult = 'ok';
+  async send(token: string, message: PushMessage) {
+    this.sent.push({ token, message });
+    return this.result;
+  }
+}
 
 export class FakeMailer implements Mailer {
   readonly sent: MailMessage[] = [];
@@ -24,7 +36,10 @@ export class FakeMailer implements Mailer {
 }
 
 /** An app on a fresh in-memory database with a fake mailer and a controllable clock. */
-export async function startTestApp(envOverrides: Record<string, string> = {}) {
+export async function startTestApp(
+  envOverrides: Record<string, string> = {},
+  deps: { push?: PushSenders } = {},
+) {
   const database: Database = await openDatabase({});
   const mailer = new FakeMailer();
   const clock = { now: new Date('2026-12-03T09:00:00Z') };
@@ -35,6 +50,7 @@ export async function startTestApp(envOverrides: Record<string, string> = {}) {
     mailer,
     clock: () => clock.now,
     rateLimit: false,
+    push: deps.push ?? {},
   });
 
   let server: Server | null = null;

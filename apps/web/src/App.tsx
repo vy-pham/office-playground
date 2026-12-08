@@ -49,7 +49,7 @@ export function App() {
   return (
     <>
       <Backdrop />
-      <div className="relative flex min-h-full flex-col p-4 sm:p-6">
+      <div className="safe-pad relative flex min-h-full flex-col">
         <Glass className="self-end rounded-full p-1.5">
           <LanguageSwitch />
         </Glass>
