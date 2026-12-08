@@ -242,6 +242,12 @@ export class Room {
           this.broadcast({ t: 'update', player: client.view });
         }
         return;
+      case 'voice':
+        if (client.view.voice !== msg.state) {
+          client.view.voice = msg.state;
+          this.broadcast({ t: 'update', player: client.view });
+        }
+        return;
     }
   }
 

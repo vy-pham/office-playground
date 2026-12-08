@@ -12,6 +12,7 @@ export const ERROR_CODES = [
   'ROOM_LIMIT',
   'PASSWORD_REQUIRED',
   'WRONG_PASSWORD',
+  'UNAVAILABLE',
   'INTERNAL',
 ] as const;
 

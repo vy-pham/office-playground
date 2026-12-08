@@ -59,7 +59,14 @@ export function PeoplePanel({ selfName, selfLook }: { selfName: string; selfLook
             >
               <Avatar look={p.character ?? DEFAULT_CHARACTER} />
               <span className="min-w-0 flex-1">
-                <span className="block truncate font-medium">{p.name}</span>
+                <span className="block truncate font-medium">
+                  {p.name}
+                  {p.voice !== 'off' && (
+                    <span className="ml-1.5 text-xs" aria-hidden>
+                      {p.voice === 'muted' ? '🔇' : '🎙️'}
+                    </span>
+                  )}
+                </span>
                 <StatusLine status={p.status} away={p.away} />
               </span>
             </button>

@@ -233,6 +233,7 @@ export class RealtimeHub {
         fishing: null,
         status: user.status,
         away: false,
+        voice: 'off',
         tz: cleanTimeZone(hello.tz),
       },
       dirty: false,

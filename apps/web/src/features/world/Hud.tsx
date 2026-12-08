@@ -29,7 +29,16 @@ import { STATUS_EMOJI, StatusChip, StatusPanel } from './StatusPanel';
 import { timeIsOverridden, WORLD_LOCATION, worldNow } from './sky/worldTime';
 import { bindSound, toggleMute, useSound } from './sound';
 import { FortuneCard, UtilityPanel, useNotesSync, useUtilHotkeys } from './UtilityPanels';
-import { toggleMap, toggleUtil, useUtilUi } from './utilUi';
+import { toggleMap, toggleUtil, typing, useUtilUi } from './utilUi';
+import {
+  joinVoice,
+  leaveVoice,
+  leaveVoiceIfNot,
+  loadVoiceConfig,
+  toggleMic,
+  useVoice,
+  voiceHotkey,
+} from './voice';
 
 const coarsePointer = () =>
   typeof window !== 'undefined' && window.matchMedia('(pointer: coarse)').matches;
@@ -64,6 +73,7 @@ export function Hud({
   useUtilHotkeys();
   useNotesSync(room);
   useEffect(() => bindSound(), []);
+  useVoiceHotkey(room);
   const area = room === MAIN_ROOM ? t('world.area.courtyard') : t('rooms.named', { id: room });
 
   useEffect(() => {
@@ -128,6 +138,7 @@ export function Hud({
 
       <div className="flex flex-col items-center gap-3">
         <ConnectionNotice />
+        <VoiceNotice />
         {!statusOpen && <StatusChip />}
         <CatchCard />
         <FortuneCard />
@@ -172,6 +183,7 @@ export function Hud({
               onClick={() => setStatusOpen((v) => !v)}
               icon={<span className="text-base leading-none">{STATUS_EMOJI[myStatus]}</span>}
             />
+            <VoiceButtons room={room} />
             <ToolButton
               label={t('toolbar.fish')}
               active={fishingOpen !== null}
@@ -263,6 +275,80 @@ function ToolButton({
         </span>
       )}
     </button>
+  );
+}
+
+/** Voice belongs to the room: leave it when changing rooms or leaving the world. V toggles. */
+function useVoiceHotkey(room: string) {
+  useEffect(() => {
+    void loadVoiceConfig();
+  }, []);
+  useEffect(() => {
+    leaveVoiceIfNot(room);
+    const onKey = (e: KeyboardEvent) => {
+      if (e.ctrlKey || e.metaKey || e.altKey || e.repeat || typing(e) || e.code !== 'KeyV') return;
+      e.preventDefault();
+      voiceHotkey(room);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [room]);
+  useEffect(() => () => void leaveVoice(), []);
+}
+
+/** Join voice; once in: microphone on/off and leave. */
+function VoiceButtons({ room }: { room: string }) {
+  const t = useT();
+  const enabled = useVoice((s) => s.enabled);
+  const state = useVoice((s) => s.state);
+  if (!enabled) return null;
+  if (state === 'off' || state === 'connecting') {
+    return (
+      <ToolButton
+        label={state === 'connecting' ? t('voice.connecting') : `${t('voice.join')} (V)`}
+        onClick={() => state === 'off' && void joinVoice(room)}
+        icon={<HeadphonesIcon />}
+      />
+    );
+  }
+  return (
+    <>
+      <ToolButton
+        label={`${t(state === 'on' ? 'voice.mute' : 'voice.unmute')} (V)`}
+        active={state === 'on'}
+        onClick={() => void toggleMic()}
+        icon={state === 'on' ? <MicIcon /> : <MicOffIcon />}
+        compact
+      />
+      <ToolButton
+        label={t('voice.leave')}
+        onClick={() => void leaveVoice()}
+        icon={<LeaveIcon />}
+        compact
+      />
+    </>
+  );
+}
+
+/** Why voice is not working (no microphone, could not connect). */
+function VoiceNotice() {
+  const t = useT();
+  const error = useVoice((s) => s.error);
+  if (!error) return null;
+  return (
+    <Glass
+      className="pointer-events-auto flex animate-rise items-center gap-3 py-2 pr-2 pl-5 text-sm"
+      role="status"
+    >
+      {t(error === 'micDenied' ? 'voice.micDenied' : 'voice.failed')}
+      <Button
+        variant="dark"
+        className="h-9 px-4"
+        onClick={() => useVoice.setState({ error: null })}
+      >
+        {t('common.ok')}
+      </Button>
+    </Glass>
   );
 }
 
@@ -438,6 +524,42 @@ function MutedIcon() {
     <svg aria-hidden {...ICON}>
       <path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z" />
       <path d="m16 9.5 5 5M21 9.5l-5 5" />
+    </svg>
+  );
+}
+
+function HeadphonesIcon() {
+  return (
+    <svg aria-hidden {...ICON}>
+      <path d="M4 15v-3a8 8 0 0 1 16 0v3" />
+      <rect x="3" y="14" width="4" height="6" rx="1.5" />
+      <rect x="17" y="14" width="4" height="6" rx="1.5" />
+    </svg>
+  );
+}
+
+function MicIcon() {
+  return (
+    <svg aria-hidden {...ICON}>
+      <rect x="9" y="3" width="6" height="11" rx="3" />
+      <path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21" />
+    </svg>
+  );
+}
+
+function MicOffIcon() {
+  return (
+    <svg aria-hidden {...ICON}>
+      <path d="M15 9.5V6a3 3 0 0 0-5.6-1.5M9 9v2a3 3 0 0 0 4.6 2.5" />
+      <path d="M5.5 11a6.5 6.5 0 0 0 10.4 5.2M18.5 11a6.4 6.4 0 0 1-.6 2.7M12 17.5V21M4 4l16 16" />
+    </svg>
+  );
+}
+
+function LeaveIcon() {
+  return (
+    <svg aria-hidden {...ICON}>
+      <path d="M3.5 13.5c5-4.5 12-4.5 17 0l-2.2 2.6-3.3-1.4v-2.4a9 9 0 0 0-6 0v2.4l-3.3 1.4z" />
     </svg>
   );
 }

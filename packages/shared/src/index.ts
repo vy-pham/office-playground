@@ -7,6 +7,7 @@ export * from './push';
 export * from './realtime';
 export * from './rooms';
 export * from './status';
+export * from './voice';
 export * from './world/animals';
 export * from './world/astro';
 export * from './world/collision';

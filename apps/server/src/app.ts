@@ -22,6 +22,8 @@ import { roomsRoutes } from './modules/rooms/rooms.routes';
 import { RoomsService } from './modules/rooms/rooms.service';
 import { loadUserView } from './modules/users/user-view';
 import { usersRoutes } from './modules/users/users.routes';
+import { voiceRoutes } from './modules/voice/voice.routes';
+import { VoiceService } from './modules/voice/voice.service';
 import { RealtimeHub } from './realtime/hub';
 
 export interface AppDeps {
@@ -121,6 +123,20 @@ export function createApp({
   app.use(fishingRoutes(fishing, authenticate(tokens)));
   app.use(notesRoutes(notes, authenticate(tokens)));
   app.use(pushRoutes(push, authenticate(tokens)));
+  const voice = new VoiceService({
+    config:
+      env.LIVEKIT_URL && env.LIVEKIT_API_KEY && env.LIVEKIT_API_SECRET
+        ? {
+            url: env.LIVEKIT_URL,
+            apiKey: env.LIVEKIT_API_KEY,
+            apiSecret: env.LIVEKIT_API_SECRET,
+            roomPrefix: env.LIVEKIT_ROOM_PREFIX,
+          }
+        : null,
+    canEnter,
+    displayName: async (id) => (await loadUserView(db, id, clock()))?.displayName ?? null,
+  });
+  app.use(voiceRoutes(voice, authenticate(tokens)));
   app.use(roomsRoutes(rooms, authenticate(tokens), authLimiter));
   app.use(
     usersRoutes(db, authenticate(tokens), clock, (userId) => void realtime.userChanged(userId)),

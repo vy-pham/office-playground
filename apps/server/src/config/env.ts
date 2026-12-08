@@ -33,6 +33,11 @@ const EnvSchema = z
     APNS_TEAM_ID: z.string().optional(),
     APNS_PRIVATE_KEY: z.string().optional(),
     APNS_BUNDLE_ID: z.string().optional(),
+    /** Voice chat: a LiveKit server (`wss://…`) and an API key / secret pair for it. */
+    LIVEKIT_URL: z.string().optional(),
+    LIVEKIT_API_KEY: z.string().optional(),
+    LIVEKIT_API_SECRET: z.string().optional(),
+    LIVEKIT_ROOM_PREFIX: z.string().default('playground-'),
     /** false = the sandbox server (apps run from Xcode); true for TestFlight / App Store. */
     APNS_PRODUCTION: z
       .enum(['true', 'false', '1', '0'])

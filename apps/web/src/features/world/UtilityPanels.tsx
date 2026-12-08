@@ -323,6 +323,7 @@ const SHORTCUTS: Array<[keys: string[], label: MessageKey]> = [
   [['B'], 'help.bag'],
   [['N'], 'help.notes'],
   [['T'], 'help.clock'],
+  [['V'], 'help.voice'],
   [['?'], 'help.help'],
   [['Esc'], 'help.close'],
 ];
