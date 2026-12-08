@@ -9,8 +9,10 @@ import {
   COURTYARD,
   COURTYARD_SPAWN,
   clampToBounds,
+  dayKey,
   type Emote,
   FISHING_SPOTS,
+  fortuneFor,
   type Interactable,
   inReach,
   interactableById,
@@ -99,6 +101,8 @@ export class Room {
   readonly clients = new Map<string, Client>();
   private readonly lastSeen = new Map<string, Pose & { at: number }>();
   private readonly chat: ChatMessage[] = [];
+  /** Who drew a fortune on which day (YYYY-MM-DD in their time zone). */
+  private readonly fortunes = new Map<string, string>();
   readonly things: CourtyardThings;
   readonly animals: AnimalSim;
   readonly tea: TeaHouse;
@@ -115,6 +119,11 @@ export class Room {
     // Cats nap on the same seats people sit on.
     this.animals = new AnimalSim(now, random, this.things.seats);
     this.tea = new TeaHouse(now);
+  }
+
+  /** The notice board changed (REST API): everyone fetches it again. */
+  notesChanged() {
+    this.broadcast({ t: 'notes' });
   }
 
   get online(): PlayerView[] {
@@ -297,6 +306,16 @@ export class Room {
       case 'hug':
       case 'pickLeaf':
         return this.emote(client, action, thing);
+      case 'drawFortune': {
+        if (v.holding) return fail('HANDS_FULL');
+        const day = dayKey(new Date(this.now()), v.tz);
+        const again = this.fortunes.get(v.id) === day;
+        this.fortunes.set(v.id, day);
+        return this.emote(client, 'drawFortune', thing, undefined, undefined, {
+          index: fortuneFor(v.id, day),
+          again,
+        });
+      }
     }
   }
 
@@ -539,6 +558,7 @@ export class Room {
     target: Interactable,
     apple?: Emote['apple'],
     fish?: CatchView,
+    fortune?: Emote['fortune'],
   ) {
     const v = client.view;
     // Seated people stay facing the way the bench lets them.
@@ -547,6 +567,7 @@ export class Room {
     const msg: Emote = { t: 'emote', id: v.id, action, target: target.id, facing: v.facing };
     if (apple) msg.apple = apple;
     if (fish) msg.fish = fish;
+    if (fortune) msg.fortune = fortune;
     this.broadcast(msg);
   }
 

@@ -21,7 +21,10 @@ export type InteractableKind =
   | 'coffeebar'
   | 'teatable'
   | 'fishingspot'
-  | 'fishboard';
+  | 'fishboard'
+  | 'board'
+  | 'clock'
+  | 'altar';
 
 export const ACTION_IDS = [
   'sit',
@@ -51,6 +54,10 @@ export const ACTION_IDS = [
   'release',
   /** Opens the leaderboard (on the client only). */
   'readBoard',
+  /** Opens the notice board / everyone's local time (on the client only). */
+  'readNotes',
+  'readClock',
+  'drawFortune',
 ] as const;
 export type ActionId = (typeof ACTION_IDS)[number];
 
@@ -70,6 +77,9 @@ export const ACTIONS: Record<InteractableKind, ActionId[]> = {
   teatable: ['pourTea'],
   fishingspot: ['cast'],
   fishboard: ['readBoard'],
+  board: ['readNotes'],
+  clock: ['readClock'],
+  altar: ['drawFortune'],
 };
 
 /** What is held for a `holding` value: a stick or cat id, or a handful of birdseed. */
@@ -97,6 +107,9 @@ export const REACH: Record<InteractableKind, number> = {
   teatable: 1.6,
   fishingspot: 1.2,
   fishboard: 1.6,
+  board: 1.8,
+  clock: 1.3,
+  altar: 1.4,
 };
 
 export interface Interactable {
@@ -176,7 +189,9 @@ export const FISH_FOOD_SACKS: Interactable[] = COURTYARD_PROPS.flatMap((p) =>
   p.kind === 'fishfood' ? [p] : [],
 ).map((p, i) => ({ id: `fishfood:${i}`, kind: 'fishfood' as const, x: p.x, z: p.z, r: 0 }));
 
-const byKind = (kind: 'teastove' | 'coffeebar' | 'teatable' | 'fishboard') =>
+const byKind = (
+  kind: 'teastove' | 'coffeebar' | 'teatable' | 'fishboard' | 'board' | 'clock' | 'altar',
+) =>
   COURTYARD_PROPS.flatMap((p) => (p.kind === kind ? [p] : [])).map((p, i) => ({
     id: `${kind}:${i}`,
     kind,
@@ -189,6 +204,9 @@ export const TEA_STOVES: Interactable[] = byKind('teastove');
 export const COFFEE_BARS: Interactable[] = byKind('coffeebar');
 export const TEA_TABLES: Interactable[] = byKind('teatable');
 export const FISH_BOARDS: Interactable[] = byKind('fishboard');
+export const NOTICE_BOARDS: Interactable[] = byKind('board');
+export const CLOCKS: Interactable[] = byKind('clock');
+export const ALTARS: Interactable[] = byKind('altar');
 
 export interface FishingSpot extends Interactable {
   kind: 'fishingspot';
@@ -217,6 +235,9 @@ const STATIC: Interactable[] = [
   ...TEA_TABLES,
   ...FISHING_SPOTS,
   ...FISH_BOARDS,
+  ...NOTICE_BOARDS,
+  ...CLOCKS,
+  ...ALTARS,
 ];
 
 type PondProp = Extract<Prop, { kind: 'pond' }>;
@@ -320,6 +341,10 @@ export function approachPoint(thing: Interactable, from: Vec2): Vec2 {
   if (thing.kind === 'apple' || thing.kind === 'stick') return { x: thing.x, z: thing.z };
   // Counters stand against a wall: step up to the front. The table has benches along both
   // sides: stand at an end.
+  // The notice board, the clock and the altar are read from the front (+z).
+  if (thing.kind === 'board' || thing.kind === 'clock' || thing.kind === 'altar') {
+    return { x: thing.x, z: thing.z + 0.9 };
+  }
   if (thing.kind === 'teastove' || thing.kind === 'coffeebar') {
     return { x: thing.x, z: thing.z + 0.75 };
   }

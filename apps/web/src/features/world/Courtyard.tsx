@@ -3,6 +3,7 @@ import { memo } from 'react';
 import { FishBoard, FishingSpot, Lake, Reeds } from './props/Lake';
 import { WORLD } from './props/palette';
 import {
+  Altar,
   Bench,
   Clock,
   FishFoodSack,
@@ -73,6 +74,8 @@ function PropView({ prop }: { prop: Prop }) {
       return <FishBoard {...prop} />;
     case 'reeds':
       return <Reeds {...prop} />;
+    case 'altar':
+      return <Altar {...prop} />;
   }
 }
 

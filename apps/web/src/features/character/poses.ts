@@ -38,7 +38,9 @@ export type EmoteKind =
   /** Yank the rod up, then hold the fish up to look at it. */
   | 'strike'
   /** Crouch at the water and let the fish slip out of the hands. */
-  | 'release';
+  | 'release'
+  /** A little bow with the cup of fortune sticks held out, shaken until one falls. */
+  | 'shake';
 
 /** How long each plays (s). */
 export const EMOTE_SECONDS: Record<EmoteKind, number> = {
@@ -57,6 +59,7 @@ export const EMOTE_SECONDS: Record<EmoteKind, number> = {
   cast: 1.1,
   strike: 3.4,
   release: 1.6,
+  shake: 2.2,
 };
 
 /** Which animation an action plays. */
@@ -82,6 +85,7 @@ export const ACTION_POSE: Partial<Record<ActionId, EmoteKind>> = {
   cast: 'cast',
   strike: 'strike',
   release: 'release',
+  drawFortune: 'shake',
 };
 
 export interface Pose {
@@ -345,6 +349,19 @@ export function poseAt(kind: EmoteKind, e: number): Pose {
         armL: [-1.0 * k, 0.2 * k],
         elbowL: -0.4 * k,
         holding: e < 0.95 ? 'fish' : null,
+      };
+    }
+    case 'shake': {
+      // Both hands forward around the cup, a slight bow, and a quick rattle.
+      const k = bell(0, 0.3, total - 0.35, total, e);
+      const rattle = Math.sin(e * 26) * 0.18 * k * (e < total - 0.5 ? 1 : 0);
+      return {
+        ...REST_POSE,
+        armR: [-1.05 * k + rattle, -0.35 * k],
+        elbowR: -0.55 * k,
+        armL: [-1.05 * k + rattle, 0.35 * k],
+        elbowL: -0.55 * k,
+        lean: 0.22 * k + rattle * 0.25,
       };
     }
   }

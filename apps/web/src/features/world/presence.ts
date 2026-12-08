@@ -11,6 +11,7 @@ import {
   type CupView,
   type FeedView,
   type FishingView,
+  FORTUNES,
   formatWeight,
   MOVE_INTERVAL_MS,
   type PlayerView,
@@ -23,10 +24,11 @@ import { create } from 'zustand';
 import { API_URL } from '../../lib/config';
 import { api, useSession } from '../../stores/session';
 import { ACTION_POSE, type EmoteKind } from '../character/poses';
-import { fishLocale, fishName } from './fishNames';
+import { fishLocale, fishName, fortuneLevelName } from './fishNames';
 import { nowSeconds, pourFrom, shakeTree } from './fx';
 import { player } from './input';
 import { removeAnchor } from './labels';
+import { playSound } from './sound';
 
 /**
  * The live connection to the courtyard: who else is here, where they are, and chat.
@@ -86,6 +88,10 @@ interface PresenceState {
    * bag does (so an open bag reloads). */
   caught: { fish: CatchView; n: number } | null;
   bagVersion: number;
+  /** Today's fortune, just drawn (shown until closed). */
+  fortune: { index: number; again: boolean; n: number } | null;
+  /** Changes whenever the room's notice board does. */
+  notesVersion: number;
 }
 
 export type ToastKey =
@@ -162,6 +168,8 @@ export const usePresence = create<PresenceState>(() => ({
   fishing: null,
   caught: null,
   bagVersion: 0,
+  fortune: null,
+  notesVersion: 0,
 }));
 
 /** When each patch of seed was scattered (s), so it can fade in. */
@@ -288,7 +296,7 @@ async function open() {
   socket = ws;
   ws.onopen = () => {
     const at = welcomed ? { x: player.x, z: player.z, facing: player.facing } : undefined;
-    ws.send(JSON.stringify({ t: 'hello', token, at, room: roomId }));
+    ws.send(JSON.stringify({ t: 'hello', token, at, room: roomId, tz: localTimeZone() }));
   };
   ws.onmessage = (e) => {
     if (socket !== ws) return;
@@ -454,6 +462,24 @@ function handle(msg: ServerMessage) {
         usePresence.setState((s) => ({ bagVersion: s.bagVersion + 1 }));
       }
       if (self && msg.action === 'cast') toast('cast');
+      if (msg.action === 'drawFortune' && msg.fortune) {
+        const fortune = msg.fortune;
+        playSound('sticks');
+        if (self) {
+          usePresence.setState((s) => ({
+            fortune: { ...fortune, n: (s.fortune?.n ?? 0) + 1 },
+          }));
+        } else {
+          const name = usePresence.getState().players[msg.id]?.name ?? '';
+          showBubble({
+            id: `fortune:${msg.id}:${Date.now()}`,
+            from: msg.id,
+            name,
+            text: `🎋 ${fortuneLevelName(FORTUNES[fortune.index]?.level ?? 'good', fishLocale())}`,
+            at: Date.now(),
+          });
+        }
+      }
       if (msg.action === 'kick') {
         shakeTree(msg.target);
         if (msg.apple) apples.set(msg.apple.id, { ...msg.apple, fellAt: nowSeconds() });
@@ -496,6 +522,9 @@ function handle(msg: ServerMessage) {
         const { [msg.table]: _, ...rest } = s.teapots;
         return { teapots: msg.pot ? { ...rest, [msg.table]: msg.pot } : rest };
       });
+      return;
+    case 'notes':
+      usePresence.setState((s) => ({ notesVersion: s.notesVersion + 1 }));
       return;
     case 'lantern':
       lanterns.set(msg.id, msg.lit);
@@ -648,3 +677,12 @@ if (import.meta.env.DEV) {
 }
 
 import.meta.hot?.accept(() => window.location.reload());
+
+/** This browser's time zone (IANA), so others can see what time it is here. */
+export function localTimeZone(): string | undefined {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone || undefined;
+  } catch {
+    return undefined;
+  }
+}

@@ -53,6 +53,8 @@ export const ClientMessageSchema = z.discriminatedUnion('t', [
     at: PoseSchema.optional(),
     /** Which room (the main courtyard when omitted). Entry is checked against membership. */
     room: z.string().min(1).max(40).optional(),
+    /** The browser's time zone (IANA), so others can see your local time. */
+    tz: z.string().max(64).optional(),
   }),
   PoseSchema.extend({ t: z.literal('move'), speed: z.number().min(0).max(50) }),
   z.object({ t: z.literal('say'), text: z.string().trim().min(1).max(CHAT_MAX_LENGTH) }),
@@ -89,6 +91,8 @@ export interface PlayerView {
   status: StatusView;
   /** Tab hidden or idle for a while. */
   away: boolean;
+  /** Their time zone (IANA), for "their local time". */
+  tz: string | null;
 }
 
 export interface ChatMessage {
@@ -131,6 +135,8 @@ export interface Emote {
   apple?: AppleView;
   /** The fish just caught, or let go. */
   fish?: CatchView;
+  /** Today's fortune (index into FORTUNES); `again` if already drawn today. */
+  fortune?: { index: number; again: boolean };
 }
 
 export type ActionError =
@@ -175,6 +181,8 @@ export type ServerMessage =
   | { t: 'sticks'; sticks: StickView[]; thrown?: { id: string; from: { x: number; z: number } } }
   /** All birdseed on the ground (scattered or eaten up). */
   | { t: 'feeds'; feeds: FeedView[] }
+  /** The notice board changed: fetch the notes again. */
+  | { t: 'notes' }
   /** A pot was brewed, poured from, emptied or cleared away. */
   | { t: 'teapot'; table: string; pot: TeapotView | null }
   | { t: 'error'; code: ActionError };

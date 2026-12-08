@@ -30,6 +30,7 @@ const person = (id: string): PlayerView => ({
   fishing: null,
   status: { kind: 'working', note: null, until: null },
   away: false,
+  tz: null,
 });
 
 beforeEach(() => {
