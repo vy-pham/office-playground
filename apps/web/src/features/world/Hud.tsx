@@ -30,6 +30,7 @@ import { ReactionPicker, toggleReactions, useReactionHotkeys, useReactionUi } fr
 import { STATUS_EMOJI, StatusChip, StatusPanel } from './StatusPanel';
 import { timeIsOverridden, WORLD_LOCATION, worldNow } from './sky/worldTime';
 import { bindSound, toggleMute, useSound } from './sound';
+import { Tour } from './Tour';
 import { FortuneCard, UtilityPanel, useNotesSync, useUtilHotkeys } from './UtilityPanels';
 import { toggleMap, toggleUtil, typing, useUtilUi } from './utilUi';
 import {
@@ -143,6 +144,7 @@ export function Hud({
       </div>
 
       <div className="flex flex-col items-center gap-3">
+        <Tour />
         <ConnectionNotice />
         <VoiceNotice />
         {!statusOpen && <StatusChip />}

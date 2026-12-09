@@ -9,6 +9,7 @@ import { fortuneLevelName } from './fishNames';
 import { localTimeZone, usePresence } from './presence';
 import { WORLD } from './props/palette';
 import { playSound } from './sound';
+import { restartTour } from './Tour';
 import {
   closeGame,
   closeUtil,
@@ -360,6 +361,16 @@ function ShortcutsPanel() {
           </li>
         ))}
       </ul>
+      <button
+        type="button"
+        onClick={() => {
+          closeUtil();
+          restartTour();
+        }}
+        className="mt-3 h-9 w-full rounded-full border border-ink/15 font-semibold text-sm hover:bg-ink/5"
+      >
+        {t('tour.again')}
+      </button>
     </Panel>
   );
 }
