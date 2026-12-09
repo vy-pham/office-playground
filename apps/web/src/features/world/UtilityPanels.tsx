@@ -9,7 +9,16 @@ import { fortuneLevelName } from './fishNames';
 import { localTimeZone, usePresence } from './presence';
 import { WORLD } from './props/palette';
 import { playSound } from './sound';
-import { closeUtil, loadNotes, toggleMap, toggleUtil, typing, useNotes, useUtilUi } from './utilUi';
+import {
+  closeGame,
+  closeUtil,
+  loadNotes,
+  toggleMap,
+  toggleUtil,
+  typing,
+  useNotes,
+  useUtilUi,
+} from './utilUi';
 
 /** Keeps the room's notice board loaded, and fetches it again whenever it changes. */
 export function useNotesSync(room: string) {
@@ -33,6 +42,7 @@ export function useUtilHotkeys() {
       else if (e.key === 'Escape') {
         closeUtil();
         closeFishing();
+        closeGame();
         useUtilUi.setState({ map: false });
         return;
       } else return;

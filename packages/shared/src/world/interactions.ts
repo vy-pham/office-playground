@@ -1,3 +1,4 @@
+import type { GameKind } from '../games';
 import type { Vec2 } from './collision';
 import { COURTYARD_PROPS, COURTYARD_YARD, type Prop } from './courtyard';
 
@@ -26,7 +27,8 @@ export type InteractableKind =
   | 'clock'
   | 'altar'
   | 'aquarium'
-  | 'breadbag';
+  | 'breadbag'
+  | 'gametable';
 
 export const ACTION_IDS = [
   'sit',
@@ -65,6 +67,8 @@ export const ACTION_IDS = [
   /** Bread for the ducks at the lake, then tossed onto the water. */
   'takeBread',
   'throwBread',
+  /** Opens a game table's board (on the client only; moves are game messages). */
+  'play',
 ] as const;
 export type ActionId = (typeof ACTION_IDS)[number];
 
@@ -89,6 +93,7 @@ export const ACTIONS: Record<InteractableKind, ActionId[]> = {
   altar: ['drawFortune'],
   aquarium: ['feedAquarium'],
   breadbag: ['takeBread'],
+  gametable: ['play'],
 };
 
 /** What is held for a `holding` value: a stick or cat id, or a handful of birdseed. */
@@ -123,6 +128,7 @@ export const REACH: Record<InteractableKind, number> = {
   altar: 1.4,
   aquarium: 1.4,
   breadbag: 1.2,
+  gametable: 1.8,
 };
 
 export interface Interactable {
@@ -202,6 +208,21 @@ export const BREAD_BAGS: Interactable[] = COURTYARD_PROPS.flatMap((p) =>
   p.kind === 'breadbag' ? [p] : [],
 ).map((p, i) => ({ id: `breadbag:${i}`, kind: 'breadbag' as const, x: p.x, z: p.z, r: 0 }));
 
+export interface GameTableSpot extends Interactable {
+  kind: 'gametable';
+  game: GameKind;
+}
+export const GAME_TABLES: GameTableSpot[] = COURTYARD_PROPS.flatMap((p) =>
+  p.kind === 'gametable' ? [p] : [],
+).map((p, i) => ({
+  id: `gametable:${i}`,
+  kind: 'gametable' as const,
+  x: p.x,
+  z: p.z,
+  r: 0,
+  game: p.game,
+}));
+
 export interface AquariumSpot extends Interactable {
   kind: 'aquarium';
   /** The way its front glass looks. */
@@ -279,6 +300,7 @@ export const STATIC_THINGS: readonly Interactable[] = [
   ...ALTARS,
   ...AQUARIUMS,
   ...BREAD_BAGS,
+  ...GAME_TABLES,
 ];
 
 type PondProp = Extract<Prop, { kind: 'pond' }>;

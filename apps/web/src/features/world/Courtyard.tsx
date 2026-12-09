@@ -8,6 +8,7 @@ import {
 } from '@playground/shared';
 import { memo } from 'react';
 import { Aquarium, BreadBasket } from './props/Aquarium';
+import { GameTable } from './props/GameTable';
 import { FishBoard, FishingSpot, Lake, Reeds } from './props/Lake';
 import { WORLD } from './props/palette';
 import {
@@ -88,6 +89,8 @@ function PropView({ prop }: { prop: Prop }) {
       return <Aquarium {...prop} />;
     case 'breadbag':
       return <BreadBasket {...prop} />;
+    case 'gametable':
+      return <GameTable {...prop} />;
   }
 }
 

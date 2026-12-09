@@ -1,6 +1,7 @@
 import {
   ACTIONS,
   AQUARIUMS,
+  GAME_TABLES,
   inReach,
   isDrink,
   TEA_TABLES,
@@ -141,7 +142,8 @@ export function ActionPrompt() {
   } else if (held) {
     heldChoices(['F', '2']);
   } else if (focus) {
-    title = t(`thing.${focus.kind}` as MessageKey);
+    const table = focus.kind === 'gametable' && GAME_TABLES.find((g) => g.id === focus.id);
+    title = table ? t(`game.${table.game}` as MessageKey) : t(`thing.${focus.kind}` as MessageKey);
     const actions = ACTIONS[focus.kind];
     const many = actions.length > 1;
     if (catOnSeat) note = t('act.catOnSeat');

@@ -1,3 +1,4 @@
+import type { GameKind } from '../games';
 import type { Bounds, CollisionWorld, Obstacle, Vec2 } from './collision';
 
 /**
@@ -20,7 +21,7 @@ export type GateId = 'tea' | 'study' | 'lotus' | 'main' | 'back';
  * through a gate takes you to the next area. They share one coordinate frame so that
  * everything keeps its place (and its id), but you never see or reach across.
  */
-export const AREA_IDS = ['courtyard', 'tea', 'lake'] as const;
+export const AREA_IDS = ['courtyard', 'tea', 'lake', 'games'] as const;
 export type AreaId = (typeof AREA_IDS)[number];
 
 export type Prop =
@@ -76,6 +77,8 @@ export type Prop =
   | { kind: 'aquarium'; x: number; z: number; facing: number; w: number; variant: number }
   /** A basket of bread for the ducks. */
   | { kind: 'breadbag'; x: number; z: number }
+  /** A low table with a folk game on it (play yard). */
+  | { kind: 'gametable'; x: number; z: number; game: GameKind }
   | { kind: 'wall'; minX: number; maxX: number; z: number };
 
 /** A walkable strip of paving, from `a` to `b`. Visual only. */
@@ -97,10 +100,14 @@ export const TEA_AREA: Bounds = { minX: -20, maxX: -3, minZ: -33, maxZ: -21.5 };
 /** The shore of the lotus lake, west of the yard. */
 export const LAKE_AREA: Bounds = { minX: -38, maxX: -21.5, minZ: -12, maxZ: 10 };
 
+/** The play yard behind the east gate (once the study): folk games at low tables. */
+export const GAMES_AREA: Bounds = { minX: 3, maxX: 20, minZ: -33, maxZ: -21.5 };
+
 export const AREA_BOUNDS: Record<AreaId, Bounds> = {
   courtyard: YARD,
   tea: TEA_AREA,
   lake: LAKE_AREA,
+  games: GAMES_AREA,
 };
 
 /** The area a point lies in (null outside all of them). */
@@ -112,7 +119,7 @@ export function areaAt(p: Vec2): AreaId | null {
   return null;
 }
 
-/** Around all three areas (for the map of the whole garden). */
+/** Around all the areas (for the map of the whole garden). */
 export const GARDEN_BOUNDS: Bounds = {
   minX: LAKE_AREA.minX,
   maxX: YARD.maxX,
@@ -131,6 +138,7 @@ const GATES: GateProp[] = [
 
 const TEA_GATE = GATES.find((g) => g.id === 'tea') as GateProp;
 const LOTUS_GATE = GATES.find((g) => g.id === 'lotus') as GateProp;
+const PLAY_GATE = GATES.find((g) => g.id === 'study') as GateProp;
 
 /** The lake, its pier, the fishing spots and the anglers' board. */
 export const LAKE = { x: -30, z: -1, w: 12, d: 16, pier: { z: -1, length: 5, width: 1.8 } };
@@ -177,6 +185,22 @@ const TEA_PROPS: Prop[] = [
   { kind: 'aquarium', x: -17.7, z: -28.4, facing: Math.PI / 2, w: 1.8, variant: 0 },
   { kind: 'aquarium', x: -6.3, z: -28.4, facing: -Math.PI / 2, w: 1.8, variant: 1 },
   { kind: 'aquarium', x: -16.8, z: -23.7, facing: 0, w: 1.1, variant: 2 },
+];
+
+/** The play yard: four game tables round a paved square, lanterns by the way in. */
+const GAMES_PROPS: Prop[] = [
+  { kind: 'gate', id: 'back', x: PLAY_GATE.x, z: GAMES_AREA.maxZ + 0.3, rot: 0, width: 3.2 },
+  { kind: 'gametable', x: 7.5, z: -25.6, game: 'oanquan' },
+  { kind: 'gametable', x: 16.5, z: -25.6, game: 'caro' },
+  { kind: 'gametable', x: 7.5, z: -30, game: 'ganh' },
+  { kind: 'gametable', x: 16.5, z: -30, game: 'baucua' },
+  { kind: 'lantern', x: PLAY_GATE.x - 2.1, z: -23.2 },
+  { kind: 'lantern', x: PLAY_GATE.x + 2.1, z: -23.2 },
+  { kind: 'lantern', x: PLAY_GATE.x, z: -32 },
+  { kind: 'tree', x: 4.3, z: -22.7, variant: 2, scale: 1.1 },
+  { kind: 'tree', x: 19.2, z: -32.2, variant: 0, scale: 1.2 },
+  { kind: 'tree', x: 4.2, z: -32.3, variant: 3, scale: 1 },
+  { kind: 'bench', x: 19.1, z: -27.8, rot: 90 },
 ];
 
 const FIXTURES: Prop[] = [
@@ -246,6 +270,7 @@ export const AREA_PROPS: Record<AreaId, readonly Prop[]> = {
   courtyard: [...GATES, ...FIXTURES, ...INNER_TREES],
   tea: TEA_PROPS,
   lake: LAKE_PROPS,
+  games: GAMES_PROPS,
 };
 
 /**
@@ -258,6 +283,7 @@ export const COURTYARD_PROPS: readonly Prop[] = [
   ...TEA_PROPS,
   ...LAKE_PROPS,
   ...INNER_TREES,
+  ...GAMES_PROPS,
 ];
 
 /**
@@ -297,6 +323,7 @@ export const AREA_SCENERY: Record<AreaId, readonly Prop[]> = {
   courtyard: forest('courtyard', 20261203, 280),
   tea: forest('tea', 20261210, 170),
   lake: forest('lake', 20261211, 190),
+  games: forest('games', 20261212, 170),
 };
 
 /** Paving in each area, running on out through its gates into the forest. */
@@ -310,6 +337,10 @@ export const AREA_PATHS: Record<AreaId, readonly Path[]> = {
   ],
   tea: [{ a: { x: TEA_GATE.x, z: -17 }, b: { x: TEA_GATE.x, z: -25.2 }, width: 2.4 }],
   lake: [{ a: { x: -17, z: LAKE.pier.z }, b: { x: -24, z: LAKE.pier.z }, width: 2.4 }],
+  games: [
+    { a: { x: PLAY_GATE.x, z: -17 }, b: { x: PLAY_GATE.x, z: -31 }, width: 2.4 },
+    { a: { x: 7.5, z: -27.8 }, b: { x: 16.5, z: -27.8 }, width: 2 },
+  ],
 };
 
 /** All paths, for the map of the whole garden. */
@@ -320,6 +351,8 @@ export const COURTYARD_PATHS: readonly Path[] = [
   { a: { x: 9, z: -11 }, b: { x: 12, z: -19.5 }, width: 2.4 },
   { a: { x: TEA_GATE.x, z: -19.5 }, b: { x: TEA_GATE.x, z: -25.2 }, width: 2.4 },
   { a: { x: -20, z: LAKE.pier.z }, b: { x: -24, z: LAKE.pier.z }, width: 2.4 },
+  { a: { x: PLAY_GATE.x, z: -19.5 }, b: { x: PLAY_GATE.x, z: -31 }, width: 2.4 },
+  { a: { x: 7.5, z: -27.8 }, b: { x: 16.5, z: -27.8 }, width: 2 },
 ];
 
 /** The paved square around the pond and in front of the pavilion. */
@@ -331,7 +364,7 @@ export const COURTYARD_SPAWN = { x: 0, z: 12, facing: Math.PI } as const;
 /** Where the gates lead. `open: false` gates show "coming soon". */
 export const GATE_INFO: Record<GateId, { open: boolean }> = {
   tea: { open: true },
-  study: { open: false },
+  study: { open: true },
   lotus: { open: true },
   main: { open: false },
   back: { open: true },
@@ -428,6 +461,11 @@ function footprint(p: Prop): Obstacle[] {
     }
     case 'wall':
       return [{ kind: 'box', minX: p.minX, maxX: p.maxX, minZ: p.z - 0.35, maxZ: p.z + 0.35 }];
+    case 'gametable': {
+      // The bầu cua mat is the biggest; the duels are a low table with a cushion each side.
+      const [hw, hd] = p.game === 'baucua' ? [1.1, 0.8] : [0.75, 0.5];
+      return [{ kind: 'box', minX: p.x - hw, maxX: p.x + hw, minZ: p.z - hd, maxZ: p.z + hd }];
+    }
   }
 }
 
@@ -439,6 +477,7 @@ export const AREA_WORLDS: Record<AreaId, CollisionWorld> = {
   courtyard: { bounds: YARD, obstacles: AREA_PROPS.courtyard.flatMap(footprint) },
   tea: { bounds: TEA_AREA, obstacles: AREA_PROPS.tea.flatMap(footprint) },
   lake: { bounds: LAKE_AREA, obstacles: AREA_PROPS.lake.flatMap(footprint) },
+  games: { bounds: GAMES_AREA, obstacles: AREA_PROPS.games.flatMap(footprint) },
 };
 
 /** The main courtyard's collision world. */
@@ -458,7 +497,12 @@ export function nearbyGate(p: Vec2, range = 3, area: AreaId = 'courtyard'): Gate
 // ── Going from one area to another ────────────────────────────────────────────
 
 /** Which area each open gate leads to. */
-const LEADS_TO: Partial<Record<GateId, AreaId>> = { tea: 'tea', lotus: 'lake', back: 'courtyard' };
+const LEADS_TO: Partial<Record<GateId, AreaId>> = {
+  tea: 'tea',
+  lotus: 'lake',
+  study: 'games',
+  back: 'courtyard',
+};
 
 /** Where you come out (just inside the gate, facing in), by `from>to`. */
 const ARRIVALS: Record<string, { x: number; z: number; facing: number }> = {
@@ -466,6 +510,8 @@ const ARRIVALS: Record<string, { x: number; z: number; facing: number }> = {
   'courtyard>lake': { x: -23.6, z: LOTUS_GATE.z, facing: -Math.PI / 2 },
   'tea>courtyard': { x: TEA_GATE.x, z: -16.8, facing: 0 },
   'lake>courtyard': { x: -17.8, z: LOTUS_GATE.z, facing: Math.PI / 2 },
+  'courtyard>games': { x: PLAY_GATE.x, z: -23.2, facing: Math.PI },
+  'games>courtyard': { x: PLAY_GATE.x, z: -16.8, facing: 0 },
 };
 
 export interface Exit {
@@ -505,6 +551,7 @@ export const AREA_EXITS: Record<AreaId, readonly Exit[]> = {
   courtyard: exitsOf('courtyard'),
   tea: exitsOf('tea'),
   lake: exitsOf('lake'),
+  games: exitsOf('games'),
 };
 
 /** Walking this close (m) to the area's edge inside an open gate takes you through. */
@@ -528,4 +575,5 @@ export const AREA_SPAWNS: Record<AreaId, { x: number; z: number; facing: number 
   courtyard: COURTYARD_SPAWN,
   tea: ARRIVALS['courtyard>tea'] as { x: number; z: number; facing: number },
   lake: ARRIVALS['courtyard>lake'] as { x: number; z: number; facing: number },
+  games: ARRIVALS['courtyard>games'] as { x: number; z: number; facing: number },
 };

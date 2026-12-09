@@ -20,6 +20,7 @@ import { ActionPrompt, Toast } from './ActionPrompt';
 import { ChatPanel, useChatHotkey } from './ChatPanel';
 import { CatchCard, FishingPanel } from './FishingPanel';
 import { toggleFishing, useFishingUi } from './fishingUi';
+import { GamePanel } from './GamePanel';
 import { useWorldUi } from './input';
 import { Joystick } from './Joystick';
 import { Minimap } from './Minimap';
@@ -154,6 +155,7 @@ export function Hud({
         {statusOpen && <StatusPanel onClose={() => setStatusOpen(false)} />}
         <FishingPanel />
         <UtilityPanel room={room} selfName={user.displayName ?? ''} />
+        <GamePanel />
         {(chatOpen || peopleOpen) && (
           <div className="flex w-full flex-col items-stretch gap-3 sm:flex-row sm:items-end sm:justify-between">
             <div>{chatOpen && <ChatPanel />}</div>

@@ -575,6 +575,30 @@ describe('areas', () => {
     expect(b.has('join')).toBe(false);
   });
 
+  it('the play yard has its game tables; moves reach everyone there', async () => {
+    const yard = { x: 12, z: -25 };
+    const a = await connect(ana, at(yard));
+    const welcome = await a.next('welcome');
+    expect(welcome.area).toBe('games');
+    const caro = welcome.world.games.find((g) => g.game === 'caro');
+    if (!caro) throw new Error('no caro table');
+    const b = await connect(binh, at({ x: 13, z: -25 }));
+    await b.next('welcome');
+    a.send({ t: 'game', table: caro.id, op: { op: 'sit', side: 0 } });
+    b.send({ t: 'game', table: caro.id, op: { op: 'sit', side: 1 } });
+    await b.next('game');
+    await b.next('game');
+    b.send({ t: 'game', table: caro.id, op: { op: 'caro', cell: 0 } });
+    expect((await b.next('error')).code).toBe('NOT_YOUR_TURN');
+    a.send({ t: 'game', table: caro.id, op: { op: 'caro', cell: 112 } });
+    const moved = (await b.next('game')).game;
+    expect(moved).toMatchObject({ game: 'caro', turn: 1, moves: 1 });
+    // Leaving the yard mid-game gives it to the other player.
+    a.ws.close();
+    const after = (await b.next('game')).game;
+    expect(after).toMatchObject({ winner: 1, forfeit: true });
+  });
+
   it('room-wide chat reaches every area and is in the history of each', async () => {
     const a = await connect(ana);
     await a.next('welcome');
