@@ -1,5 +1,6 @@
-import { DESK_CHAIRS, type DeskDecor, type Prop } from '@playground/shared';
+import { DESK_CHAIRS, type DeskDecor, FOCUS_CHAIRS, type Prop } from '@playground/shared';
 import { useDesks } from '../desks';
+import { usePresence } from '../presence';
 import { WORLD } from './palette';
 import { Flat } from './Scenery';
 
@@ -294,6 +295,72 @@ export function Floor({ minX, maxX, minZ, maxZ }: PropOf<'floor'>) {
           <boxGeometry args={[w, 0.002, 0.03]} />
           <Flat color={OFFICE.plank} />
         </mesh>
+      ))}
+    </group>
+  );
+}
+
+/** The long table everyone works at together, with a tomato timer in the middle. */
+export function FocusTable({ x, z }: PropOf<'focustable'>) {
+  const phase = usePresence((s) => s.focus?.phase ?? 'idle');
+  const tomato = phase === 'break' ? '#7fb069' : phase === 'focus' ? '#d9483b' : '#b9a99a';
+  return (
+    <group position={[x, 0, z]}>
+      <mesh position={[0, TOP - 0.03, 0]} castShadow receiveShadow>
+        <boxGeometry args={[3.4, 0.06, 1.0]} />
+        <Flat color={WORLD.wood} />
+      </mesh>
+      {[-1.55, 1.55].map((dx) => (
+        <mesh key={dx} position={[dx, (TOP - 0.06) / 2, 0]} castShadow>
+          <boxGeometry args={[0.08, TOP - 0.06, 0.86]} />
+          <Flat color={WORLD.woodDark} />
+        </mesh>
+      ))}
+      {/* Laptops at each place */}
+      {FOCUS_CHAIRS.map((c) => {
+        const side = c.z < z ? -1 : 1;
+        return (
+          <group
+            key={c.id}
+            position={[c.x - x, TOP, side * 0.28]}
+            rotation={[0, side < 0 ? Math.PI : 0, 0]}
+          >
+            <mesh position={[0, 0.01, 0]}>
+              <boxGeometry args={[0.34, 0.02, 0.24]} />
+              <Flat color="#cfd3d6" />
+            </mesh>
+            <mesh position={[0, 0.12, -0.12]} rotation={[-0.25, 0, 0]}>
+              <boxGeometry args={[0.34, 0.22, 0.015]} />
+              <Flat color="#cfd3d6" />
+            </mesh>
+          </group>
+        );
+      })}
+      {/* The tomato: red while focusing, green on a break */}
+      <group position={[0, TOP, 0]}>
+        <mesh position={[0, 0.11, 0]} scale={[1, 0.85, 1]} castShadow>
+          <sphereGeometry args={[0.13, 10, 8]} />
+          <meshStandardMaterial
+            color={tomato}
+            flatShading
+            emissive={tomato}
+            emissiveIntensity={phase === 'idle' ? 0 : 0.35}
+          />
+        </mesh>
+        <mesh position={[0, 0.22, 0]}>
+          <coneGeometry args={[0.06, 0.05, 5]} />
+          <Flat color={OFFICE.leaf} />
+        </mesh>
+      </group>
+      {FOCUS_CHAIRS.map((c) => (
+        <group
+          key={c.id}
+          position={[c.x - x, 0, c.z - z]}
+          rotation={[0, c.z < z ? Math.PI : 0, 0]}
+          userData={{ interactable: c.id }}
+        >
+          <Chair z={0} />
+        </group>
       ))}
     </group>
   );

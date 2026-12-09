@@ -11,6 +11,7 @@ import {
   DEFAULT_CHARACTER,
   DESK_CHAIRS,
   FISHING_SPOTS,
+  FOCUS_CHAIRS,
   type Interactable,
   LANTERNS,
   SEATS,
@@ -771,5 +772,16 @@ describe('areas', () => {
     await pause();
     b.send({ t: 'act', id: chair.id, action: 'sit' });
     expect((await b.next('update')).player.seat).toBe(chair.id);
+  });
+
+  it('the focus table starts a shared pomodoro when someone sits, and stops when empty', async () => {
+    const chair = FOCUS_CHAIRS[0] as SeatSpot;
+    const a = await connect(ana, at(seatPose(chair, chair).stand));
+    const welcome = await a.next('welcome');
+    expect(welcome.world.focus).toEqual({ phase: 'idle', endsAt: null, round: 0 });
+    a.send({ t: 'act', id: chair.id, action: 'sit' });
+    expect((await a.next('focus')).focus).toMatchObject({ phase: 'focus', round: 1 });
+    a.send({ t: 'stand' });
+    expect((await a.next('focus')).focus.phase).toBe('idle');
   });
 });

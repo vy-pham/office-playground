@@ -169,7 +169,7 @@ function cricket(e: Engine) {
   osc.stop(start + 0.3);
 }
 
-export type SoundEffect = 'sticks' | 'pin';
+export type SoundEffect = 'sticks' | 'pin' | 'chime';
 
 /** A short effect (does nothing until sound has started). */
 export function playSound(effect: SoundEffect) {
@@ -183,6 +183,25 @@ export function playSound(effect: SoundEffect) {
     for (let i = 0; i < 14; i++) {
       const at = t + i * 0.07 + Math.random() * 0.03;
       tap(e, at, 1600 + Math.random() * 1400, i === 13 ? 0.12 : 0.06);
+    }
+    return;
+  }
+  if (effect === 'chime') {
+    // A small bell, twice: the pomodoro moved on.
+    for (const [at, freq] of [
+      [t, 1318.5],
+      [t + 0.22, 1046.5],
+    ] as const) {
+      const osc = ctx.createOscillator();
+      osc.type = 'sine';
+      osc.frequency.value = freq;
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(0.0001, at);
+      gain.gain.exponentialRampToValueAtTime(0.18, at + 0.01);
+      gain.gain.exponentialRampToValueAtTime(0.0005, at + 1.1);
+      osc.connect(gain).connect(master);
+      osc.start(at);
+      osc.stop(at + 1.2);
     }
     return;
   }

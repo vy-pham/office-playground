@@ -5,6 +5,7 @@ import {
   GAME_TABLES,
   inReach,
   isDrink,
+  isFocusSeat,
   TEA_TABLES,
   type TeapotView,
 } from '@playground/shared';
@@ -14,6 +15,7 @@ import { useT } from '../../i18n';
 import type { MessageKey } from '../../i18n/messages';
 import { useSession } from '../../stores/session';
 import { openDesk, useDesks } from './desks';
+import { clockLeft } from './focusTable';
 import { input, player, useWorldUi } from './input';
 import { actOnHeld, heldAction, interactWith, putDownDrink } from './interact';
 import { act, standUp, usePresence } from './presence';
@@ -76,6 +78,9 @@ export function ActionPrompt() {
         ? TEA_TABLES.find((x) => inReach(player, x))
         : undefined;
   const pot: TeapotView | undefined = table ? teapots[table.id] : undefined;
+  const focusChair = focus?.kind === 'seat' && isFocusSeat(focus.id);
+  const pomodoro = usePresence((s) => s.focus);
+  useTicking(seated && focusChair && !!pomodoro?.endsAt, 1000);
   const drink = isDrink(holding) ? cup : null;
   const now = Date.now();
   useTicking((!!drink && drink.readyAt > now) || (!!pot && pot.readyAt > now));
@@ -146,7 +151,12 @@ export function ActionPrompt() {
   } else if (seated) {
     choices.push({ key: 'F', label: t('act.stand'), onClick: standUp });
     if (held) heldChoices(['1', '2']);
-    else if (desk) {
+    else if (focusChair && pomodoro?.endsAt) {
+      title = t(pomodoro.phase === 'break' ? 'focus.resting' : 'focus.focusing', {
+        time: clockLeft(pomodoro.endsAt, now),
+        n: pomodoro.round,
+      });
+    } else if (desk) {
       choices.push({
         key: '1',
         label: t(deskOwner ? 'act.myDesk' : 'act.claimDesk'),
@@ -165,7 +175,9 @@ export function ActionPrompt() {
             ? t('desk.of', { name: deskOwner.ownerName })
             : t('desk.ofYou')
           : t('thing.desk')
-        : t(`thing.${focus.kind}` as MessageKey);
+        : focusChair
+          ? t('focus.table')
+          : t(`thing.${focus.kind}` as MessageKey);
     const actions = ACTIONS[focus.kind];
     const many = actions.length > 1;
     if (othersDesk) note = t('desk.onlyOwner');

@@ -22,6 +22,7 @@ import { DeskPanel } from './DeskPanel';
 import { useDesksSync } from './desks';
 import { CatchCard, FishingPanel } from './FishingPanel';
 import { toggleFishing, useFishingUi } from './fishingUi';
+import { useFocusSync } from './focusTable';
 import { GamePanel } from './GamePanel';
 import { useWorldUi } from './input';
 import { Joystick } from './Joystick';
@@ -80,6 +81,7 @@ export function Hud({
   useReactionHotkeys();
   useNotesSync(room);
   useDesksSync(room);
+  useFocusSync();
   useEffect(() => bindSound(), []);
   useVoiceHotkey(room);
   // Where you are: the area, and which room (other than the main one).

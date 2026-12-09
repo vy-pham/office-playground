@@ -39,6 +39,7 @@ import type { WebSocket } from 'ws';
 import { newOpaqueToken } from '../lib/crypto';
 import { AnimalSim } from './animals';
 import { Angling, type FishStore } from './fishing';
+import { FocusTable } from './focus';
 import { GameTables } from './games';
 import { putDown, TeaHouse } from './tea';
 import { CourtyardThings } from './things';
@@ -128,6 +129,8 @@ export class Room {
   readonly tea: TeaHouse;
   readonly games: GameTables;
   readonly angling: Angling;
+  /** The office's shared pomodoro (only the office has the table). */
+  readonly focus: FocusTable | null;
   private readonly world: CollisionWorld;
 
   constructor(
@@ -151,6 +154,7 @@ export class Room {
     this.animals = new AnimalSim(now, random, this.things.seats, area);
     this.tea = new TeaHouse(now);
     this.games = new GameTables(now, random, area);
+    this.focus = area === 'office' ? new FocusTable(now) : null;
   }
 
   /** The notice board changed (REST API): everyone fetches it again. */
@@ -203,6 +207,7 @@ export class Room {
         feeds: this.animals.feedViews(),
         teapots: this.tea.state(),
         games: this.games.views(),
+        focus: this.focus?.state() ?? null,
       },
     });
     this.broadcast({ t: previous ? 'update' : 'join', player: client.view }, id);
@@ -766,6 +771,9 @@ export class Room {
   /** Ten times a second: people's moves, then the animals (only while someone is here). */
   tick() {
     this.flushMoves();
+    // Even with nobody left, so the table is reset for whoever comes next.
+    const focus = this.focus?.update(this.things.seats.keys());
+    if (focus) this.broadcast({ t: 'focus', focus });
     if (this.clients.size === 0) return;
     const { animals, sticks, feeds, players } = this.animals.tick({ players: this.online });
     if (animals.length > 0) this.broadcast({ t: 'animals', animals });

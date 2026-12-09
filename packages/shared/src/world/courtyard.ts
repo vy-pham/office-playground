@@ -81,6 +81,8 @@ export type Prop =
   | { kind: 'gametable'; x: number; z: number; game: GameKind }
   /** A work desk with its chair on the south side (you sit facing north, −z). */
   | { kind: 'desk'; x: number; z: number }
+  /** The long shared table of the office, three chairs down each long side. */
+  | { kind: 'focustable'; x: number; z: number }
   /** Wooden floorboards (visual only). */
   | { kind: 'floor'; minX: number; maxX: number; minZ: number; maxZ: number }
   | { kind: 'wall'; minX: number; maxX: number; z: number };
@@ -219,11 +221,19 @@ export const DESK_SPOTS: ReadonlyArray<{ x: number; z: number }> = [-10.5, -6].f
   [27, 30.5, 34, 37.5].map((x) => ({ x, z })),
 );
 
+/** The shared focus table (pomodoro), south of the desks. */
+export const FOCUS_TABLE = { x: 32, z: 2.4 } as const;
+/** Its chairs: along x, either side of the table (how far from the middle). */
+export const FOCUS_CHAIR_X = [-1, 0, 1] as const;
+export const FOCUS_CHAIR_Z = 0.95;
+
 /** The office: desks on a wooden floor (focus table and meeting room to come). */
 const OFFICE_PROPS: Prop[] = [
   { kind: 'gate', id: 'back', x: OFFICE_AREA.minX - 0.3, z: OFFICE_GATE.z, rot: 90, width: 3.2 },
   { kind: 'floor', minX: 25, maxX: 39.6, minZ: -12.6, maxZ: -4.2 },
   ...DESK_SPOTS.map((d) => ({ kind: 'desk' as const, x: d.x, z: d.z })),
+  { kind: 'floor', minX: 27.4, maxX: 36.6, minZ: 0, maxZ: 4.8 },
+  { kind: 'focustable', x: FOCUS_TABLE.x, z: FOCUS_TABLE.z },
   { kind: 'bamboo', x: 24.6, z: -12.9 },
   { kind: 'bamboo', x: 39.2, z: -13.2 },
   { kind: 'bamboo', x: 24.4, z: 10.9 },
@@ -506,6 +516,18 @@ function footprint(p: Prop): Obstacle[] {
       return [
         { kind: 'box', minX: p.x - 0.75, maxX: p.x + 0.75, minZ: p.z - 0.38, maxZ: p.z + 0.38 },
         { kind: 'circle', x: p.x, z: p.z + DESK_CHAIR_OFFSET, r: 0.22 },
+      ];
+    case 'focustable':
+      return [
+        { kind: 'box', minX: p.x - 1.7, maxX: p.x + 1.7, minZ: p.z - 0.5, maxZ: p.z + 0.5 },
+        ...FOCUS_CHAIR_X.flatMap((dx) =>
+          [-FOCUS_CHAIR_Z, FOCUS_CHAIR_Z].map((dz) => ({
+            kind: 'circle' as const,
+            x: p.x + dx,
+            z: p.z + dz,
+            r: 0.2,
+          })),
+        ),
       ];
     case 'floor':
       return [];

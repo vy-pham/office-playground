@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import type { Character } from './character';
+import type { FocusView } from './focus';
 import { GameOpSchema, type GameView } from './games';
 import type { StatusView } from './status';
 import { type VoiceState, VoiceStateSchema } from './voice';
@@ -168,6 +169,8 @@ export interface WorldState {
   teapots: Record<string, TeapotView>;
   /** The game tables of the play yard (none elsewhere). */
   games: GameView[];
+  /** The office's shared pomodoro (null in other areas). */
+  focus: FocusView | null;
 }
 
 /** A one-off animation someone plays (everyone sees it), and its effect on the world. */
@@ -243,6 +246,8 @@ export type ServerMessage =
   | { t: 'feeds'; feeds: FeedView[] }
   /** The notice board changed: fetch the notes again. */
   | { t: 'notes' }
+  /** The focus table's pomodoro moved on (started, focus ↔ break, emptied). */
+  | { t: 'focus'; focus: FocusView }
   /** Someone took, decorated or gave up a desk in the office: fetch the desks again. */
   | { t: 'desks' }
   /** A pot was brewed, poured from, emptied or cleared away. */

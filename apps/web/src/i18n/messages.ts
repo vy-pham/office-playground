@@ -504,6 +504,10 @@ const vi = {
   'desk.item.globe': 'Quả địa cầu',
   'error.DESK_TAKEN': 'Bàn này đã có người nhận.',
   'toast.DESK_TAKEN': 'Bàn này có chủ rồi.',
+  'focus.table': 'Bàn tập trung',
+  'focus.focusing': 'Tập trung · còn {time} · vòng {n}',
+  'focus.resting': 'Giải lao · còn {time}',
+  'focus.idle': 'Ngồi vào để cùng tập trung 25 phút, nghỉ 5 phút',
 } satisfies Record<string, string>;
 
 export type MessageKey = keyof typeof vi;
@@ -1013,6 +1017,10 @@ const en: Record<MessageKey, string> = {
   'desk.item.globe': 'Globe',
   'error.DESK_TAKEN': 'Someone has already taken this desk.',
   'toast.DESK_TAKEN': 'That desk belongs to someone.',
+  'focus.table': 'Focus table',
+  'focus.focusing': 'Focus · {time} left · round {n}',
+  'focus.resting': 'Break · {time} left',
+  'focus.idle': 'Sit down to focus together: 25 minutes, then a 5-minute break',
 };
 
 export const MESSAGES: Record<Locale, Record<MessageKey, string>> = { vi, en };

@@ -10,7 +10,7 @@ import { memo } from 'react';
 import { Aquarium, BreadBasket } from './props/Aquarium';
 import { GameTable } from './props/GameTable';
 import { FishBoard, FishingSpot, Lake, Reeds } from './props/Lake';
-import { Desk, Floor } from './props/Office';
+import { Desk, Floor, FocusTable } from './props/Office';
 import { WORLD } from './props/palette';
 import {
   Altar,
@@ -96,6 +96,8 @@ function PropView({ prop }: { prop: Prop }) {
       return <Desk {...prop} />;
     case 'floor':
       return <Floor {...prop} />;
+    case 'focustable':
+      return <FocusTable {...prop} />;
   }
 }
 
