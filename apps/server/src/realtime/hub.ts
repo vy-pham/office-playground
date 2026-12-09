@@ -18,6 +18,7 @@ import {
 } from '@playground/shared';
 import { type RawData, type WebSocket, WebSocketServer } from 'ws';
 import type { TokenService } from '../modules/auth/token.service';
+import { BotCrowd } from './bots';
 import type { FishStore } from './fishing';
 import { type Client, Room, type RoomChannel } from './room';
 
@@ -66,6 +67,7 @@ export class RealtimeHub {
   private readonly lastArea = new Map<string, { area: AreaId; at: number }>();
   private wss: WebSocketServer | null = null;
   private timers: NodeJS.Timeout[] = [];
+  private bots: BotCrowd | null = null;
   private readonly now: () => number;
 
   constructor(private readonly deps: RealtimeDeps) {
@@ -78,6 +80,7 @@ export class RealtimeHub {
     this.wss.on('connection', (ws) => this.onConnection(ws));
     this.timers.push(
       setInterval(() => {
+        this.bots?.tick();
         for (const room of this.rooms.values()) room.tick();
       }, MOVE_INTERVAL_MS),
       setInterval(() => this.heartbeat(), HEARTBEAT_MS),
@@ -85,7 +88,26 @@ export class RealtimeHub {
     );
   }
 
+  /**
+   * Puts `count` pretend colleagues into a room (the main one by default), who walk about
+   * and use things like people do. Ticked with the rooms once attached.
+   */
+  startBots(count: number, roomId = MAIN_ROOM): BotCrowd | null {
+    if (count <= 0) return null;
+    this.bots?.stop();
+    this.bots = new BotCrowd(
+      { room: (id, area) => this.room(id, area), travel: (client, to) => this.travel(client, to) },
+      roomId,
+      this.now,
+      this.deps.random,
+    );
+    this.bots.start(count);
+    return this.bots;
+  }
+
   close() {
+    this.bots?.stop();
+    this.bots = null;
     for (const t of this.timers) clearInterval(t);
     this.timers = [];
     for (const c of this.clients.values()) c.ws.terminate();

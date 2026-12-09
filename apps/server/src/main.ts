@@ -18,6 +18,7 @@ const server = app.listen(env.PORT, '0.0.0.0', () => {
   );
 });
 app.realtime.attach(server);
+app.realtime.startBots(env.BOTS);
 
 const shutdown = () => {
   app.realtime.close();

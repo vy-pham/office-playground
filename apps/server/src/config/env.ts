@@ -38,6 +38,8 @@ const EnvSchema = z
     LIVEKIT_API_KEY: z.string().optional(),
     LIVEKIT_API_SECRET: z.string().optional(),
     LIVEKIT_ROOM_PREFIX: z.string().default('playground-'),
+    /** Pretend colleagues walking about the main room (0 = none). */
+    BOTS: z.coerce.number().int().min(0).max(30).default(10),
     /** false = the sandbox server (apps run from Xcode); true for TestFlight / App Store. */
     APNS_PRODUCTION: z
       .enum(['true', 'false', '1', '0'])
