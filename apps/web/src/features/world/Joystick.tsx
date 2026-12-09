@@ -1,7 +1,8 @@
 import { type PointerEvent, useRef, useState } from 'react';
 import { input } from './input';
 
-const RADIUS = 52;
+/** How far the knob travels, as a share of the stick's width. */
+const TRAVEL = 0.36;
 
 /** On-screen stick for touch devices. Pushing it all the way runs. */
 export function Joystick({ label }: { label: string }) {
@@ -12,16 +13,17 @@ export function Joystick({ label }: { label: string }) {
   const update = (e: PointerEvent) => {
     const rect = base.current?.getBoundingClientRect();
     if (!rect) return;
+    const radius = rect.width * TRAVEL;
     let dx = e.clientX - (rect.left + rect.width / 2);
     let dy = e.clientY - (rect.top + rect.height / 2);
     const d = Math.hypot(dx, dy);
-    if (d > RADIUS) {
-      dx = (dx / d) * RADIUS;
-      dy = (dy / d) * RADIUS;
+    if (d > radius) {
+      dx = (dx / d) * radius;
+      dy = (dy / d) * radius;
     }
     setKnob({ x: dx, y: dy });
-    input.stick.x = dx / RADIUS;
-    input.stick.z = dy / RADIUS;
+    input.stick.x = dx / radius;
+    input.stick.z = dy / radius;
   };
 
   const release = () => {
@@ -36,7 +38,7 @@ export function Joystick({ label }: { label: string }) {
       ref={base}
       role="application"
       aria-label={label}
-      className="pointer-events-auto relative size-36 touch-none select-none rounded-full border border-white/50 bg-paper/40 shadow-lg backdrop-blur-sm"
+      className="pointer-events-auto relative size-28 shrink-0 touch-none sm:size-36 short:size-28 select-none rounded-full border border-white/50 bg-paper/40 shadow-lg backdrop-blur-sm"
       onPointerDown={(e) => {
         active.current = e.pointerId;
         e.currentTarget.setPointerCapture(e.pointerId);
@@ -47,7 +49,7 @@ export function Joystick({ label }: { label: string }) {
       onPointerCancel={release}
     >
       <div
-        className="absolute top-1/2 left-1/2 size-16 rounded-full bg-paper/90 shadow-md"
+        className="absolute top-1/2 left-1/2 size-12 rounded-full sm:size-16 short:size-12 bg-paper/90 shadow-md"
         style={{ transform: `translate(calc(-50% + ${knob.x}px), calc(-50% + ${knob.y}px))` }}
       />
     </div>
