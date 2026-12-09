@@ -1,6 +1,13 @@
 import type { GameKind } from '../games';
 import type { Vec2 } from './collision';
-import { COURTYARD_PROPS, COURTYARD_YARD, DESK_CHAIR_OFFSET, type Prop } from './courtyard';
+import {
+  COURTYARD_PROPS,
+  COURTYARD_YARD,
+  DESK_CHAIR_OFFSET,
+  FOCUS_CHAIR_X,
+  FOCUS_CHAIR_Z,
+  type Prop,
+} from './courtyard';
 
 /**
  * Things in the courtyard you can use, derived from the layout so they always sit where the
@@ -196,6 +203,26 @@ export const DESK_CHAIRS: SeatSpot[] = COURTYARD_PROPS.flatMap((p) =>
   fixed: true,
 }));
 
+/** The chairs round the focus table (`fchair:<n>`): north side first, all facing the table. */
+export const FOCUS_CHAIRS: SeatSpot[] = COURTYARD_PROPS.flatMap((p) =>
+  p.kind === 'focustable' ? [p] : [],
+)
+  .flatMap((t) =>
+    [-1, 1].flatMap((side) =>
+      FOCUS_CHAIR_X.map((dx) => ({ x: t.x + dx, z: t.z + side * FOCUS_CHAIR_Z, side })),
+    ),
+  )
+  .map((c, i) => ({
+    id: `fchair:${i}`,
+    kind: 'seat' as const,
+    x: c.x,
+    z: c.z,
+    r: 0,
+    bench: -1,
+    normal: { x: 0, z: -c.side },
+    fixed: true,
+  }));
+
 /** The desk a chair belongs to (`chair:3` → `desk:3`), or null for other seats. */
 export const deskOfSeat = (seat: string | null | undefined) =>
   seat?.startsWith('chair:') ? `desk:${seat.slice(6)}` : null;
@@ -308,6 +335,7 @@ export const FISHING_SPOTS: FishingSpot[] = COURTYARD_PROPS.flatMap((p) =>
 export const STATIC_THINGS: readonly Interactable[] = [
   ...SEATS,
   ...DESK_CHAIRS,
+  ...FOCUS_CHAIRS,
   ...LANTERNS,
   ...TREES,
   ...NESTS,

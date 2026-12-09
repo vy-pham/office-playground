@@ -3,6 +3,7 @@ import {
   type AreaId,
   areaAt,
   DESK_CHAIRS,
+  FOCUS_TABLE,
   GAME_TABLES,
   GATE_INFO,
   REACTION_EMOJI,
@@ -17,6 +18,7 @@ import { useT } from '../../i18n';
 import type { MessageKey } from '../../i18n/messages';
 import { useSession } from '../../stores/session';
 import { useDesks } from './desks';
+import { clockLeft } from './focusTable';
 import { WorldLabel } from './labels';
 import { type Bubble, usePresence } from './presence';
 import { STATUS_EMOJI } from './StatusPanel';
@@ -53,6 +55,7 @@ export function WorldLabels({ selfName, area }: { selfName: string; area: AreaId
         <GameLabel key={table.id} id={table.id} x={table.x} z={table.z} />
       ))}
       {area === 'office' && <DeskLabels />}
+      {area === 'office' && <FocusLabel />}
       {Object.values(players).map((p) => (
         <WorldLabel key={p.id} id={`p:${p.id}`}>
           <NameTag
@@ -210,5 +213,38 @@ function DeskLabels() {
         );
       })}
     </>
+  );
+}
+
+/** Over the focus table: the shared pomodoro's phase and time left. */
+function FocusLabel() {
+  const t = useT();
+  const focus = usePresence((s) => s.focus);
+  const [, setN] = useState(0);
+  const running = !!focus && focus.phase !== 'idle';
+  useEffect(() => {
+    if (!running) return;
+    const id = setInterval(() => setN((n) => n + 1), 1000);
+    return () => clearInterval(id);
+  }, [running]);
+  return (
+    <WorldLabel id="focustable" position={[FOCUS_TABLE.x, 3.4, FOCUS_TABLE.z - 0.6]}>
+      <div
+        className="whitespace-nowrap rounded-2xl bg-paper/90 px-4 py-2 text-center text-ink shadow-lg shadow-ink/10"
+        data-testid="focus-label"
+      >
+        <p className="font-semibold">
+          {focus?.phase === 'break' ? '☕' : '🍅'} {t('focus.table')}
+        </p>
+        <p className="text-muted-dark text-sm tabular-nums">
+          {running && focus?.endsAt
+            ? t(focus.phase === 'focus' ? 'focus.focusing' : 'focus.resting', {
+                time: clockLeft(focus.endsAt),
+                n: focus.round,
+              })
+            : t('focus.idle')}
+        </p>
+      </div>
+    </WorldLabel>
   );
 }

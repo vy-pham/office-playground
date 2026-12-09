@@ -39,7 +39,7 @@ export class CourtyardThings {
     this.lanterns = new Map(LANTERNS.filter((l) => areaAt(l) === area).map((l) => [l.id, true]));
   }
 
-  state(): Omit<WorldState, 'animals' | 'sticks' | 'feeds' | 'teapots' | 'games'> {
+  state(): Omit<WorldState, 'animals' | 'sticks' | 'feeds' | 'teapots' | 'games' | 'focus'> {
     this.expireApples();
     return {
       lanterns: Object.fromEntries(this.lanterns),

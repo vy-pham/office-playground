@@ -6,6 +6,7 @@ import {
   type AreaId,
   areaAt,
   COURTYARD,
+  FOCUS_TABLE,
   PLAYER_RADIUS,
   TEA_AREA,
 } from './courtyard';
@@ -16,6 +17,7 @@ import {
   DESK_CHAIRS,
   deskOfSeat,
   FISH_FOOD_SACKS,
+  FOCUS_CHAIRS,
   inReach,
   interactableById,
   LANTERNS,
@@ -158,5 +160,19 @@ describe('desks', () => {
       expect(interactableById(chair.id)).toBe(chair);
     }
     expect(deskOfSeat('seat:0:1')).toBeNull();
+  });
+});
+
+describe('focus table', () => {
+  it('six chairs face the table and you get up clear of it', () => {
+    const world = AREA_WORLDS.office;
+    expect(FOCUS_CHAIRS).toHaveLength(6);
+    for (const chair of FOCUS_CHAIRS) {
+      expect(areaAt(chair)).toBe('office');
+      const pose = seatPose(chair, { x: chair.x, z: chair.z });
+      // Facing the table's middle line.
+      expect(Math.cos(pose.facing) * (FOCUS_TABLE.z - chair.z)).toBeGreaterThan(0);
+      expect(isFree(pose.stand, PLAYER_RADIUS, world)).toBe(true);
+    }
   });
 });

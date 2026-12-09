@@ -14,6 +14,7 @@ import {
   type FeedView,
   type FishingView,
   FORTUNES,
+  type FocusView,
   formatWeight,
   type GameOp,
   type GameView,
@@ -101,6 +102,8 @@ interface PresenceState {
   teapots: Record<string, TeapotView>;
   /** Game tables in this area (the play yard), by id. */
   games: Record<string, GameView>;
+  /** The office's shared pomodoro (null elsewhere). */
+  focus: FocusView | null;
   /** What is in our hands (for the prompt: sips left, a phin still dripping). */
   cup: CupView | null;
   /** Our line in the water. */
@@ -206,6 +209,7 @@ export const usePresence = create<PresenceState>(() => ({
   selfVoice: 'off',
   teapots: {},
   games: {},
+  focus: null,
   cup: null,
   fishing: null,
   caught: null,
@@ -443,6 +447,7 @@ function handle(msg: ServerMessage) {
         lit: msg.world.lanterns,
         teapots: msg.world.teapots,
         games: Object.fromEntries(msg.world.games.map((g) => [g.id, g])),
+        focus: msg.world.focus,
         cup: you.cup,
         fishing: you.fishing,
       });
@@ -610,6 +615,9 @@ function handle(msg: ServerMessage) {
       return;
     case 'notes':
       usePresence.setState((s) => ({ notesVersion: s.notesVersion + 1 }));
+      return;
+    case 'focus':
+      usePresence.setState({ focus: msg.focus });
       return;
     case 'desks':
       usePresence.setState((s) => ({ desksVersion: s.desksVersion + 1 }));
