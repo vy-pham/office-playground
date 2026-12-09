@@ -9,6 +9,7 @@ import {
   inReach,
   interactableById,
   isDrink,
+  nearestInteractable,
   SEEDS,
 } from '@playground/shared';
 import { openFishing } from './fishingUi';
@@ -52,6 +53,19 @@ export function thingById(id: string): Interactable | undefined {
   return interactableById(id);
 }
 
+/**
+ * The thing last clicked or chosen. While it is within reach the prompt stays on it, so
+ * a stick or an apple lying at the foot of the tree you walked up to does not take over.
+ */
+export const picked: { id: string | null } = { id: null };
+
+/** What the prompt is about at `p`: the picked thing if in reach, else the nearest one. */
+export function focusAt(p: { x: number; z: number }): Interactable | null {
+  const wanted = picked.id ? thingById(picked.id) : undefined;
+  if (wanted && inReach(p, wanted)) return wanted;
+  return nearestInteractable(p, dynamicThings());
+}
+
 /** What the local player can do with what is in their hands. */
 export const heldAction = (): ActionId | null =>
   isDrink(player.holding)
@@ -76,6 +90,7 @@ export const heldAction = (): ActionId | null =>
 export function interactWith(id: string, action?: ActionId) {
   const thing = thingById(id);
   if (!thing) return;
+  picked.id = id;
   if (player.seat === id) {
     standUp();
     return;

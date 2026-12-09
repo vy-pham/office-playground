@@ -9,7 +9,6 @@ import {
   isDrink,
   moveCircle,
   nearbyGate,
-  nearestInteractable,
   PLAYER_RADIUS,
   SEEDS,
   type Vec2,
@@ -22,7 +21,7 @@ import { CharacterModel, type CharacterMotion } from '../character/CharacterMode
 import { EMOTE_SECONDS } from '../character/poses';
 import { nowSeconds } from './fx';
 import { camera, cancelRoute, goTo, player, readMove, route, useWorldUi } from './input';
-import { arrive, dynamicThings } from './interact';
+import { arrive, focusAt } from './interact';
 import { setAnchor } from './labels';
 import { reportPose, standUp, travel, usePresence } from './presence';
 import { setRendered } from './rendered';
@@ -259,11 +258,7 @@ export function Player({ character }: { character: Character }) {
     const ui = useWorldUi.getState();
     const gate = nearbyGate(s, 3, player.area);
     // Hands full: the prompt is about what you hold (throw it, put it down).
-    const near = player.seat
-      ? interactableById(player.seat)
-      : player.holding
-        ? null
-        : nearestInteractable(s, dynamicThings());
+    const near = player.seat ? interactableById(player.seat) : player.holding ? null : focusAt(s);
     const focus = near ? { id: near.id, kind: near.kind } : null;
     if (
       gate !== ui.nearGate ||
