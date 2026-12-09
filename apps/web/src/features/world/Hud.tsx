@@ -185,9 +185,10 @@ export function Hud({
           </div>
         )}
         <ReactionPicker />
-        <div className="flex w-full items-end justify-between gap-3">
-          <div className="flex-1">{touch && <Joystick label={t('world.joystick')} />}</div>
-          <Glass className="pointer-events-auto flex items-center gap-1 rounded-full p-1.5">
+        <div className="flex w-full flex-col items-start gap-2 sm:flex-row sm:items-end sm:justify-between sm:gap-3">
+          <div className="sm:flex-1">{touch && <Joystick label={t('world.joystick')} />}</div>
+          {/* On a phone the bar takes the full width and scrolls sideways when it does not fit. */}
+          <Glass className="pointer-events-auto flex min-w-0 max-w-full items-center gap-1 self-stretch overflow-x-auto rounded-full p-1.5 [scrollbar-width:none] sm:self-auto">
             <ToolButton
               label={t('toolbar.chat')}
               active={chatOpen}
@@ -250,9 +251,9 @@ export function Hud({
               compact
             />
           </Glass>
-          <div className="flex flex-1 justify-end">
+          <div className="hidden flex-1 justify-end sm:flex">
             {!touch && (
-              <Glass className="hidden px-4 py-2 text-muted-dark text-sm xl:block">
+              <Glass className="hidden max-w-xs px-4 py-2 text-muted-dark text-sm 2xl:block">
                 {t('world.hint')}
               </Glass>
             )}
@@ -290,8 +291,8 @@ function ToolButton({
       title={label}
       aria-label={label}
       className={`relative flex h-11 items-center gap-2 rounded-full font-semibold text-sm transition ${
-        compact ? 'px-3' : 'px-3.5 sm:px-4'
-      } ${active ? 'bg-ink text-cream' : 'text-ink hover:bg-ink/5'}`}
+        compact ? 'px-2.5 sm:px-3' : 'px-2.5 sm:px-4'
+      } shrink-0 ${active ? 'bg-ink text-cream' : 'text-ink hover:bg-ink/5'}`}
     >
       {icon}
       {!compact && <span className="hidden whitespace-nowrap md:inline">{label}</span>}
@@ -451,10 +452,20 @@ function Greeting({ name, area }: { name: string; area: string }) {
   const isNight = now < times.sunrise || now > times.sunset;
   const moon = moonIllumination(now);
   const tetLine = useTetLine();
+  // Phones show a short card; a tap opens the rest (app name, sun and moon).
+  const [more, setMore] = useState(false);
+  const extra = more ? '' : 'max-sm:hidden short:hidden';
 
   return (
-    <Glass className="pointer-events-auto max-w-md animate-rise px-5 py-4">
-      <p className="flex items-center gap-2 font-medium text-muted-dark text-sm">
+    <Glass className="pointer-events-auto relative max-w-md animate-rise px-4 py-2.5 sm:px-5 sm:py-4 short:px-4 short:py-2.5">
+      <button
+        type="button"
+        onClick={() => setMore((v) => !v)}
+        className="absolute inset-0 rounded-[inherit] sm:hidden short:block"
+        aria-label={t('world.greetingMore')}
+        aria-expanded={more}
+      />
+      <p className={`flex items-center gap-2 font-medium text-muted-dark text-sm ${extra}`}>
         <span className="inline-block size-2.5 rounded-full border-2 border-moss" />
         {APP_NAME}
         {timeIsOverridden && (
@@ -463,14 +474,17 @@ function Greeting({ name, area }: { name: string; area: string }) {
           </span>
         )}
       </p>
-      <h1 className="mt-1 font-semibold text-xl tracking-tight sm:text-2xl">
+      <h1 className="font-semibold text-base tracking-tight sm:mt-1 sm:text-2xl short:mt-0 short:text-base">
+        <span className="mr-2 font-semibold tabular-nums sm:hidden short:inline">{hm(now)}</span>
         {t(greeting, { name })}
       </h1>
-      <p className="mt-0.5 text-muted-dark text-sm">
+      <p className="mt-0.5 text-muted-dark text-xs sm:text-sm short:text-xs">
         <span className="capitalize">{date}</span> · {area}
       </p>
       {tetLine && <p className="mt-0.5 font-medium text-[#c8282a] text-sm">{tetLine}</p>}
-      <p className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-ink/80 text-sm">
+      <p
+        className={`mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-ink/80 text-sm ${extra}`}
+      >
         <span className="font-semibold text-ink tabular-nums">{hm(now)}</span>
         <span className="flex items-center gap-1.5">
           <SunIcon />

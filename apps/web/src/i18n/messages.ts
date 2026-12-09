@@ -228,6 +228,7 @@ const vi = {
   'rooms.createButton': 'Tạo',
   'rooms.share': 'Mời',
   'rooms.switch': 'Đổi phòng',
+  'world.greetingMore': 'Xem thêm giờ mặt trời, mặt trăng',
   'rooms.main': 'Phòng chung',
   'rooms.shareTitle': 'Mời vào phòng {id}',
   'rooms.shareHint': 'Ai có link này sẽ vào thẳng, không cần mật khẩu.',
@@ -349,7 +350,7 @@ const vi = {
   'tour.move.body':
     'Dùng W A S D hoặc phím mũi tên để đi, giữ Shift để chạy. Hoặc bấm chuột trái lên mặt đất để tự đi tới đó. Giữ chuột phải và kéo để xoay góc nhìn.',
   'tour.move.bodyTouch':
-    'Kéo cần điều khiển ở góc dưới để đi, hoặc chạm lên mặt đất để tự đi tới đó.',
+    'Kéo cần điều khiển ở góc dưới để đi, hoặc chạm lên mặt đất để tự đi tới đó. Vuốt màn hình để xoay góc nhìn, chụm hai ngón để phóng to, thu nhỏ.',
   'tour.use.title': '✋ Dùng đồ vật',
   'tour.use.body':
     'Lại gần ghế đá, đèn, cây, con chó… sẽ hiện gợi ý: bấm F (hoặc 1/2/3) để làm. Bấm thẳng vào đồ vật cũng được.',
@@ -790,6 +791,7 @@ const en: Record<MessageKey, string> = {
   'rooms.createButton': 'Create',
   'rooms.share': 'Invite',
   'rooms.switch': 'Switch room',
+  'world.greetingMore': 'Show sun and moon times',
   'rooms.main': 'Main room',
   'rooms.shareTitle': 'Invite to {id}',
   'rooms.shareHint': 'Anyone with this link comes straight in, no password needed.',
@@ -911,7 +913,7 @@ const en: Record<MessageKey, string> = {
   'tour.move.body':
     'Walk with W A S D or the arrow keys, hold Shift to run. Or left-click the ground to walk there. Hold the right mouse button and drag to turn the view.',
   'tour.move.bodyTouch':
-    'Drag the joystick in the corner to walk, or tap the ground to walk there.',
+    'Drag the joystick in the corner to walk, or tap the ground to walk there. Swipe to look around, pinch to zoom.',
   'tour.use.title': '✋ Using things',
   'tour.use.body':
     'Walk up to a bench, lantern, tree or the dog and a prompt appears: press F (or 1/2/3). Clicking the thing works too.',
