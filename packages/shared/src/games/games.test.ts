@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { CARO_SIZE, caroNew, caroPlay } from './caro';
 import { GANH_SIZE, type GanhState, ganhNew, ganhPlay, ganhStep } from './ganh';
-import { oqNew, oqPlay } from './oanquan';
+import { type OqStep, oqNew, oqPlay } from './oanquan';
 
 describe('cờ caro', () => {
   it('five in a row wins, a taken cell is refused', () => {
@@ -37,6 +37,21 @@ describe('ô ăn quan', () => {
     expect(r.state.big).toEqual([true, false]);
     expect(r.state.last?.captured).toEqual([6]);
     expect(r.state.cells).toEqual([1, 6, 6, 6, 6, 0, 0, 6, 6, 6, 6, 0]);
+  });
+
+  it('traces the move stone by stone, ending on the same board', () => {
+    const steps: OqStep[] = [];
+    const r = oqPlay(oqNew(), 0, { cell: 5, dir: 1 }, steps) ?? fail();
+    expect(steps.map((x) => x.kind).join(',')).toBe(
+      'pick,drop,drop,drop,drop,drop,pick,drop,drop,drop,drop,drop,capture',
+    );
+    // Replaying the steps on the old board gives the new one.
+    const cells = oqNew().cells;
+    for (const step of steps) {
+      if (step.kind === 'pick' || step.kind === 'capture') cells[step.cell] = 0;
+      if (step.kind === 'drop') cells[step.cell] = (cells[step.cell] ?? 0) + 1;
+    }
+    expect(cells).toEqual(r.state.cells);
   });
 
   it('only your own non-empty cells can be played', () => {

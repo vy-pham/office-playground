@@ -64,6 +64,25 @@ body {
   animation: rise 0.35s ease-out both;
 }
 
+/* A pebble dropped into an ô ăn quan cell. */
+@keyframes drop {
+  from {
+    opacity: 0;
+    transform: translateY(-14px) scale(1.4);
+  }
+  70% {
+    opacity: 1;
+    transform: translateY(1px) scale(0.95);
+  }
+  to {
+    transform: none;
+  }
+}
+
+.animate-drop {
+  animation: drop 0.22s ease-out both;
+}
+
 /*
  * Room for notches, the status bar and the home indicator in the mobile app (and in
  * mobile browsers). Android gets the insets as --safe-area-inset-* from Capacitor.

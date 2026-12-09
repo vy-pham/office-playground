@@ -51,10 +51,27 @@ const count = (s: OanQuanState, cell: number) => s.cells[cell] ?? 0;
 const filled = (s: OanQuanState, cell: number) => count(s, cell) > 0 || bigAt(s, cell);
 
 export type OqMove = { cell: number; dir: 1 | -1 };
+
+/**
+ * One beat of a move, for replaying it stone by stone: the stones of a cell picked up, one
+ * stone dropped into a cell, a cell captured, a row refilled, the rows emptied at the end.
+ */
+export type OqStep =
+  | { kind: 'pick'; cell: number; n: number }
+  | { kind: 'drop'; cell: number }
+  | { kind: 'capture'; cell: number }
+  | { kind: 'refill'; side: 0 | 1 }
+  | { kind: 'collect' };
 export type OqResult = { state: OanQuanState; winner: 0 | 1 | 'draw' | null };
 
 /** Plays `side`'s move, then readies the board for the other side. Null if not allowed. */
-export function oqPlay(state: OanQuanState, side: 0 | 1, move: OqMove): OqResult | null {
+export function oqPlay(
+  state: OanQuanState,
+  side: 0 | 1,
+  move: OqMove,
+  /** Filled with the move's steps, in order (to animate it). */
+  trace?: OqStep[],
+): OqResult | null {
   const { cell, dir } = move;
   if (oqOwner(cell) !== side || (dir !== 1 && dir !== -1)) return null;
   if (count(state, cell) <= 0) return null;
@@ -67,6 +84,7 @@ export function oqPlay(state: OanQuanState, side: 0 | 1, move: OqMove): OqResult
   };
   const captured: number[] = [];
   let hand = count(s, cell);
+  trace?.push({ kind: 'pick', cell, n: hand });
   s.cells[cell] = 0;
   let pos = cell;
   // Plenty for any real game; stops a bug from spinning forever.
@@ -74,12 +92,14 @@ export function oqPlay(state: OanQuanState, side: 0 | 1, move: OqMove): OqResult
     while (hand > 0) {
       pos = mod(pos + dir);
       s.cells[pos] = count(s, pos) + 1;
+      trace?.push({ kind: 'drop', cell: pos });
       hand -= 1;
     }
     const next = mod(pos + dir);
     if (filled(s, next)) {
       if (isQuan(next)) break;
       hand = count(s, next);
+      trace?.push({ kind: 'pick', cell: next, n: hand });
       s.cells[next] = 0;
       pos = next;
       continue;
@@ -94,6 +114,7 @@ export function oqPlay(state: OanQuanState, side: 0 | 1, move: OqMove): OqResult
       if (prize === 0) s.big[0] = false;
       if (prize === 6) s.big[1] = false;
       captured.push(prize);
+      trace?.push({ kind: 'capture', cell: prize });
       gap = mod(prize + dir);
     }
     break;
@@ -102,6 +123,7 @@ export function oqPlay(state: OanQuanState, side: 0 | 1, move: OqMove): OqResult
 
   // Both mandarins taken: everyone keeps what is on their own row.
   if (!filled(s, 0) && !filled(s, 6)) {
+    trace?.push({ kind: 'collect' });
     for (let i = 1; i < OQ_CELLS; i++) {
       const owner = oqOwner(i);
       if (owner === null) continue;
@@ -119,6 +141,7 @@ export function oqPlay(state: OanQuanState, side: 0 | 1, move: OqMove): OqResult
     for (const i of row) s.cells[i] = 1;
     s.score[other] -= row.length;
     s.refilled = other;
+    trace?.push({ kind: 'refill', side: other });
   }
   return { state: s, winner: null };
 }
