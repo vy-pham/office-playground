@@ -1,4 +1,11 @@
-import { ACTIONS, inReach, isDrink, TEA_TABLES, type TeapotView } from '@playground/shared';
+import {
+  ACTIONS,
+  AQUARIUMS,
+  inReach,
+  isDrink,
+  TEA_TABLES,
+  type TeapotView,
+} from '@playground/shared';
 import { type ReactNode, useEffect, useState } from 'react';
 import { Glass } from '../../components/ui';
 import { useT } from '../../i18n';
@@ -42,6 +49,12 @@ export function ActionPrompt() {
   const teapots = usePresence((s) => s.teapots);
   const catOnSeat = usePresence((s) => focus?.kind === 'seat' && !!s.catSeats[focus.id]);
   const lit = usePresence((s) => (focus?.kind === 'lantern' ? s.lit[focus.id] !== false : true));
+  // The fish in this tank are still at their flakes.
+  const tankFed = usePresence((s) => {
+    if (focus?.kind !== 'aquarium') return false;
+    const tank = AQUARIUMS.find((a) => a.id === focus.id);
+    return !!tank && s.feeds.some((f) => f.kind === 'tank' && f.x === tank.x && f.z === tank.z);
+  });
   const seatTaken = usePresence(
     (s) => focus?.kind === 'seat' && Object.values(s.players).some((p) => p.seat === focus.id),
   );
@@ -79,7 +92,9 @@ export function ActionPrompt() {
           ? 'thing.seedsHeld'
           : held === 'throwFishFood'
             ? 'thing.fishFoodHeld'
-            : 'thing.catHeld',
+            : held === 'throwBread'
+              ? 'thing.breadHeld'
+              : 'thing.catHeld',
     );
   }
   const heldChoices = (keys: [Key, Key]) => {
@@ -132,6 +147,7 @@ export function ActionPrompt() {
     if (catOnSeat) note = t('act.catOnSeat');
     else if (seatTaken) note = t('act.seatTaken');
     else if (focus.kind === 'teatable') pourChoice('F');
+    else if (tankFed) note = t('aquarium.eating');
     else if (focus.kind === 'teastove' && Object.keys(teapots).length > 0) {
       note = t('tea.potOnTable');
     } else {

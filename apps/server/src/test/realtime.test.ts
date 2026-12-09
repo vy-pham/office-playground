@@ -1,8 +1,11 @@
 import {
   ALTARS,
-  ANIMALS,
+  AQUARIUMS,
+  AREA_EXITS,
   type AuthResponse,
+  animalsIn,
   approachPoint,
+  BREAD_BAGS,
   CLOSE_CODES,
   COFFEE_BARS,
   DEFAULT_CHARACTER,
@@ -329,7 +332,8 @@ describe('things in the courtyard', () => {
     const spot = STICK_SPOTS[1] as { x: number; z: number };
     const a = await connect(ana, at({ x: spot.x - 0.6, z: spot.z }));
     const welcome = await a.next('welcome');
-    expect(welcome.world.animals.map((x) => x[0])).toEqual(ANIMALS.map((x) => x.id));
+    expect(welcome.area).toBe('courtyard');
+    expect(welcome.world.animals.map((x) => x[0])).toEqual(animalsIn('courtyard').map((x) => x.id));
     expect(welcome.world.sticks).toHaveLength(STICK_SPOTS.length);
     // The animals are alive: updates keep coming.
     await a.next('animals');
@@ -383,7 +387,7 @@ describe('the tea house', () => {
     expect((await a.next('error')).code).toBe('POT_FULL');
 
     // Newcomers see the pot too.
-    const c = await connect(await named('chi@example.com', 'Chi'));
+    const c = await connect(await named('chi@example.com', 'Chi'), at({ x: -12, z: -24 }));
     expect((await c.next('welcome')).world.teapots[table.id]?.cups).toBe(6);
   });
 
@@ -401,7 +405,7 @@ describe('the tea house', () => {
   it('a phin coffee drips in your hands; it can be put down', async () => {
     const a = await connect(ana, at(front(bar)));
     await a.next('welcome');
-    const b = await connect(binh);
+    const b = await connect(binh, at({ x: -12, z: -24 }));
     await b.next('welcome');
 
     a.send({ t: 'act', id: bar.id, action: 'brewCoffee' });
@@ -433,7 +437,7 @@ describe('the lotus lake', () => {
   it('casts from a spot (others see the bobber), and an early strike scares the fish', async () => {
     const a = await connect(ana, at(spot));
     const me = (await a.next('welcome')).you;
-    const b = await connect(binh);
+    const b = await connect(binh, at(FISHING_SPOTS[1] as Interactable));
     await b.next('welcome');
     a.send({ t: 'act', id: spot.id, action: 'cast' });
     expect((await b.next('emote')).action).toBe('cast');
@@ -544,5 +548,125 @@ describe('utilities', () => {
     await auth(request(t.app).delete(`/notes/${id}`), ana).expect(204);
     await b.next('notes');
     await auth(request(t.app).get('/rooms/nowhere/notes'), ana).expect(404);
+  });
+});
+
+describe('areas', () => {
+  const at = (p: { x: number; z: number }) => ({ at: { x: p.x, z: p.z, facing: 0 } });
+  const pause = (ms = 350) => new Promise((r) => setTimeout(r, ms));
+  const teaGate = AREA_EXITS.courtyard.find((e) => e.to === 'tea');
+  if (!teaGate) throw new Error('no tea gate');
+  /** Inside the tea gate, up against the edge of the courtyard. */
+  const inTeaGate = { x: teaGate.x, z: teaGate.edge + 0.4 };
+  const inTea = { x: -12, z: -24 };
+
+  it('people in different areas neither see nor hear each other', async () => {
+    const a = await connect(ana);
+    expect((await a.next('welcome')).area).toBe('courtyard');
+    const b = await connect(binh, at(inTea));
+    const welcome = await b.next('welcome');
+    expect(welcome.area).toBe('tea');
+    expect(welcome.players).toEqual([]);
+    expect(welcome.world.animals.map((x) => x[0])).toEqual(animalsIn('tea').map((x) => x.id));
+    a.send({ t: 'say', text: 'xin chào sân' });
+    expect((await a.next('chat')).message.text).toBe('xin chào sân');
+    await pause(300);
+    expect(b.has('chat')).toBe(false);
+    expect(b.has('join')).toBe(false);
+  });
+
+  it('walking through a gate moves you to the next area, in front of everyone there', async () => {
+    const a = await connect(ana, at(inTeaGate));
+    await a.next('welcome');
+    const c = await connect(await named('chi@example.com', 'Chi'));
+    await c.next('welcome');
+    const b = await connect(binh, at(inTea));
+    await b.next('welcome');
+
+    a.send({ t: 'travel', to: 'tea' });
+    const arrived = await a.next('welcome');
+    expect(arrived.area).toBe('tea');
+    expect(arrived.you).toMatchObject({ x: teaGate.arrive.x, z: teaGate.arrive.z });
+    expect(arrived.players.map((p) => p.name)).toEqual(['Bình']);
+    expect((await b.next('join')).player.name).toBe('Ana');
+    expect((await c.next('leave')).id).toBe(arrived.you.id);
+
+    // The way back is the tea clearing's own gate: not from the middle of the clearing.
+    await pause();
+    a.send({ t: 'travel', to: 'courtyard' });
+    expect((await a.next('error')).code).toBe('TOO_FAR');
+    a.send({ t: 'travel', to: 'lake' });
+    expect((await a.next('error')).code).toBe('TOO_FAR');
+  });
+
+  it('a reload comes back to the area you were in; a drink goes through the gate with you', async () => {
+    const bar = COFFEE_BARS[0] as Interactable;
+    const a = await connect(ana, at(approachPoint(bar, { x: bar.x, z: bar.z + 5 })));
+    await a.next('welcome');
+    a.send({ t: 'act', id: bar.id, action: 'brewCoffee' });
+    await a.next('update');
+    // Walk to the gate back to the courtyard and through it.
+    const back = AREA_EXITS.tea.find((e) => e.to === 'courtyard');
+    if (!back) throw new Error('no way back');
+    const steps = [
+      { x: -10.5, z: -27.5 },
+      { x: -11.5, z: -25.5 },
+      { x: -12, z: -23.5 },
+      { x: back.x, z: back.edge - 0.4 },
+    ];
+    for (const p of steps) {
+      a.send({ t: 'move', x: p.x, z: p.z, facing: Math.PI, speed: 3 });
+      await pause();
+    }
+    a.send({ t: 'travel', to: 'courtyard' });
+    const out = await a.next('welcome');
+    expect(out.area).toBe('courtyard');
+    expect(out.you).toMatchObject({ holding: 'coffee', cup: { kind: 'coffee' } });
+
+    a.ws.close();
+    await a.closed;
+    const again = await connect(ana);
+    expect((await again.next('welcome')).area).toBe('courtyard');
+    // Leave from the tea clearing, come back without saying where: the tea clearing.
+    const b = await connect(binh, at(inTea));
+    await b.next('welcome');
+    b.ws.close();
+    await b.closed;
+    const b2 = await connect(binh);
+    expect((await b2.next('welcome')).area).toBe('tea');
+  });
+
+  it('feeds the fish in a tank, once in a while', async () => {
+    const tank = AQUARIUMS[0] as Interactable;
+    const a = await connect(ana, at(approachPoint(tank, tank)));
+    expect((await a.next('welcome')).area).toBe('tea');
+    a.send({ t: 'act', id: tank.id, action: 'feedAquarium' });
+    expect((await a.next('emote')).action).toBe('feedAquarium');
+    const feeds = (await a.next('feeds')).feeds;
+    expect(feeds).toMatchObject([{ kind: 'tank', x: tank.x, z: tank.z }]);
+    await pause();
+    a.send({ t: 'act', id: tank.id, action: 'feedAquarium' });
+    expect((await a.next('error')).code).toBe('FED');
+  });
+
+  it('tosses bread to the ducks from the shore; things of other areas are out of reach', async () => {
+    const bag = BREAD_BAGS[0] as Interactable;
+    const a = await connect(ana, at(approachPoint(bag, { x: bag.x + 1, z: bag.z })));
+    const welcome = await a.next('welcome');
+    expect(welcome.area).toBe('lake');
+    expect(welcome.world.animals.map((x) => x[0])).toEqual(['duck:0', 'duck:1', 'duck:2']);
+    a.send({ t: 'act', id: bag.id, action: 'takeBread' });
+    expect((await a.next('update')).player.holding).toBe('bread');
+    await pause();
+    // Facing west, over the water.
+    a.send({ t: 'move', x: -23.2, z: 2.6, facing: -Math.PI / 2, speed: 0 });
+    await pause(150);
+    a.send({ t: 'act', id: 'bread', action: 'throwBread' });
+    expect((await a.next('feeds')).feeds).toMatchObject([{ kind: 'ducks' }]);
+    // A lantern in the courtyard: not from here (no answer at all).
+    await pause();
+    a.send({ t: 'act', id: (LANTERNS[0] as Interactable).id, action: 'toggle' });
+    await pause(300);
+    expect(a.has('lantern')).toBe(false);
   });
 });

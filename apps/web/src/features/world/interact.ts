@@ -3,6 +3,7 @@ import {
   type ActionId,
   appleThing,
   approachPoint,
+  BREAD,
   FISH_FOOD,
   type Interactable,
   inReach,
@@ -59,11 +60,13 @@ export const heldAction = (): ActionId | null =>
       ? 'throwSeeds'
       : player.holding === FISH_FOOD
         ? 'throwFishFood'
-        : player.holding?.startsWith('stick:')
-          ? 'throwStick'
-          : player.holding?.startsWith('cat:')
-            ? 'putCat'
-            : null;
+        : player.holding === BREAD
+          ? 'throwBread'
+          : player.holding?.startsWith('stick:')
+            ? 'throwStick'
+            : player.holding?.startsWith('cat:')
+              ? 'putCat'
+              : null;
 
 /**
  * Use a thing: right away if it is within reach, otherwise walk over and do it on arrival.

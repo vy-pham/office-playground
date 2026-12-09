@@ -1,4 +1,4 @@
-import { ANIMALS, type AnimalSpec, type StickView } from '@playground/shared';
+import { type AnimalSpec, type AreaId, animalsIn, type StickView } from '@playground/shared';
 import { useFrame } from '@react-three/fiber';
 import { type RefObject, useEffect, useRef } from 'react';
 import type { Group, Mesh } from 'three';
@@ -8,23 +8,27 @@ import { Flat } from './props/Scenery';
 import { rendered } from './rendered';
 
 /**
- * The courtyard's animals and sticks. The server says where each animal is and what it is
- * doing ten times a second; here they are eased between updates and animated.
+ * The animals of the area we are in (and sticks, seed and bread). The server says where
+ * each animal is and what it is doing ten times a second; here they are eased between
+ * updates and animated.
  */
-export function Animals() {
+export function Animals({ area }: { area: AreaId }) {
   return (
     <>
-      {ANIMALS.map((spec) =>
+      {animalsIn(area).map((spec) =>
         spec.kind === 'dog' ? (
           <Dog key={spec.id} spec={spec} />
         ) : spec.kind === 'cat' ? (
           <Cat key={spec.id} spec={spec} />
+        ) : spec.kind === 'duck' ? (
+          <Duck key={spec.id} spec={spec} />
         ) : (
           <Bird key={spec.id} spec={spec} />
         ),
       )}
       <Sticks />
       <Seeds />
+      <Bread />
     </>
   );
 }
@@ -217,6 +221,8 @@ function Dog({ spec }: { spec: AnimalSpec }) {
 const CAT_COLOURS = [
   { coat: '#2f2a27', eyes: '#e8d04a' },
   { coat: '#e39a52', eyes: '#5f8f3a' },
+  // The tea house cat: cream, with amber eyes.
+  { coat: '#efe4d0', eyes: '#c98a2a' },
 ];
 
 function Cat({ spec }: { spec: AnimalSpec }) {
@@ -481,6 +487,124 @@ function SeedPatch({ id, x, z }: { id: string; x: number; z: number }) {
         <mesh key={`${gx},${gz}`} position={[gx, 0, gz]}>
           <sphereGeometry args={[0.025, 4, 3]} />
           <Flat color={gx > 0 ? '#e6c45a' : '#c9a24a'} />
+        </mesh>
+      ))}
+    </group>
+  );
+}
+
+// ── Ducks ─────────────────────────────────────────────────────────────────────
+
+/** Water level of the lake (the ducks sit in it). */
+const LAKE_SURFACE = 0.05;
+
+const DUCK_COLOURS = [
+  // Mother: a white Vietnamese duck with an orange bill.
+  { body: '#f4f1ea', wing: '#e2ddd2', bill: '#e8923a', size: 1 },
+  // Ducklings: fluffy yellow.
+  { body: '#f3d65a', wing: '#e8c443', bill: '#e0a040', size: 0.55 },
+];
+
+function Duck({ spec }: { spec: AnimalSpec }) {
+  const c = (DUCK_COLOURS[spec.variant % DUCK_COLOURS.length] ??
+    DUCK_COLOURS[0]) as (typeof DUCK_COLOURS)[number];
+  const root = useRef<Group>(null);
+  const head = useRef<Group>(null);
+  const tail = useRef<Mesh>(null);
+  const shown = useRef<Shown | null>(null);
+  const dip = useRef(0);
+  const phase = (spec.id.charCodeAt(spec.id.length - 1) % 7) * 0.9;
+
+  useFrame(({ clock }, delta) => {
+    const target = animals.get(spec.id);
+    if (!target || !root.current) return;
+    const dt = Math.min(delta, 0.1);
+    const s = ease(shown, target, dt, 6);
+    const t = clock.elapsedTime + phase;
+    dip.current = towards(dip.current, target.state === 'peck', dt, 6);
+    // Bobbing on the water; dabbling tips the tail up.
+    root.current.position.set(s.x, LAKE_SURFACE + Math.sin(t * 2.2) * 0.012, s.z);
+    root.current.rotation.y = s.facing;
+    root.current.rotation.x = 0.35 * dip.current * (0.6 + 0.4 * Math.sin(t * 6));
+    if (head.current) head.current.rotation.x = 0.9 * dip.current;
+    if (tail.current)
+      tail.current.rotation.x = -0.5 + Math.sin(t * 3) * 0.1 * (s.speed > 0.1 ? 1 : 0.3);
+  });
+
+  return (
+    <group ref={root} scale={c.size}>
+      {/* Body, sitting low in the water. */}
+      <mesh position={[0, 0.06, 0]} scale={[0.75, 0.6, 1]} castShadow>
+        <sphereGeometry args={[0.16, 10, 8]} />
+        <Flat color={c.body} />
+      </mesh>
+      {[-1, 1].map((side) => (
+        <mesh key={side} position={[side * 0.1, 0.09, -0.02]} scale={[0.25, 0.45, 0.8]}>
+          <sphereGeometry args={[0.13, 8, 6]} />
+          <Flat color={c.wing} />
+        </mesh>
+      ))}
+      <mesh ref={tail} position={[0, 0.1, -0.15]}>
+        <coneGeometry args={[0.05, 0.1, 5]} />
+        <Flat color={c.wing} />
+      </mesh>
+      <group ref={head} position={[0, 0.14, 0.11]}>
+        <mesh position={[0, 0.1, 0.03]}>
+          <sphereGeometry args={[0.075, 8, 6]} />
+          <Flat color={c.body} />
+        </mesh>
+        <mesh position={[0, 0.085, 0.12]} scale={[1, 0.45, 1]}>
+          <boxGeometry args={[0.06, 0.05, 0.08]} />
+          <Flat color={c.bill} />
+        </mesh>
+        {[-1, 1].map((side) => (
+          <mesh key={side} position={[side * 0.045, 0.12, 0.07]}>
+            <sphereGeometry args={[0.012, 4, 3]} />
+            <Flat color="#1d1b1a" />
+          </mesh>
+        ))}
+      </group>
+    </group>
+  );
+}
+
+/** Bread floating on the lake, for the ducks. */
+function Bread() {
+  const feeds = usePresence((s) => s.feeds);
+  return (
+    <>
+      {feeds
+        .filter((f) => f.kind === 'ducks')
+        .map((f) => (
+          <BreadBits key={f.id} id={f.id} x={f.x} z={f.z} />
+        ))}
+    </>
+  );
+}
+
+const BREAD_BITS = Array.from({ length: 7 }, (_, i) => {
+  const a = i * 2.4;
+  const r = 0.08 + (i % 3) * 0.07;
+  return [Math.cos(a) * r, Math.sin(a) * r] as const;
+});
+
+function BreadBits({ id, x, z }: { id: string; x: number; z: number }) {
+  const group = useRef<Group>(null);
+  useFrame(({ clock }) => {
+    const start = feedStarted.get(id) ?? 0;
+    const k = Math.min(1, (nowSeconds() - start) / 0.6);
+    if (group.current) {
+      // Lands with a little splash-in, then drifts.
+      group.current.position.y = LAKE_SURFACE + 0.01 + (1 - k) * 0.4;
+      group.current.rotation.y = clock.elapsedTime * 0.1;
+    }
+  });
+  return (
+    <group ref={group} position={[x, LAKE_SURFACE, z]}>
+      {BREAD_BITS.map(([bx, bz]) => (
+        <mesh key={`${bx},${bz}`} position={[bx, 0, bz]}>
+          <boxGeometry args={[0.05, 0.02, 0.04]} />
+          <Flat color="#e2b06a" />
         </mesh>
       ))}
     </group>

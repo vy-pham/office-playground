@@ -10,12 +10,13 @@ import {
 import { create } from 'zustand';
 import { api } from '../../stores/session';
 import { player } from './input';
-import { remotes, setVoiceState } from './presence';
+import { remotes, setVoiceState, usePresence } from './presence';
 
 /**
- * Voice chat over LiveKit. Everyone in a playground room shares one LiveKit room, but each
- * client only subscribes to the people it can hear (same area, within reach, see
- * `voiceGain`) and sets their volume by distance, a few times a second.
+ * Voice chat over LiveKit. Each area of a playground room (courtyard, tea clearing, lake
+ * shore) is one LiveKit room, so you only hear people where you are. Within it each client
+ * subscribes to the people in reach (see `voiceGain`) and sets their volume by distance, a
+ * few times a second.
  */
 
 export type VoiceUiState = 'off' | 'connecting' | 'muted' | 'on';
@@ -73,8 +74,11 @@ export async function loadVoiceConfig() {
   }
 }
 
-/** Joins the voice channel of `roomId` with the microphone on (call from a click). */
-export async function joinVoice(roomId: string) {
+/**
+ * Joins the voice channel of the area we are in, in `roomId`, with the microphone on (call
+ * from a click). `mic: false` joins listening only.
+ */
+export async function joinVoice(roomId: string, mic = true) {
   if (room) return;
   useVoice.setState({ state: 'connecting', error: null });
   const lk = new Room({
@@ -126,6 +130,10 @@ export async function joinVoice(roomId: string) {
   void lk.startAudio().catch(() => undefined);
   mixTimer = setInterval(mix, MIX_MS);
   mix();
+  if (!mic) {
+    setState('muted');
+    return;
+  }
   try {
     await lk.localParticipant.setMicrophoneEnabled(true);
     setState('on');
@@ -175,7 +183,8 @@ function setState(state: 'muted' | 'on') {
   setVoiceState(state);
 }
 
-function cleanUp() {
+/** Forgets the connection; `quiet` keeps showing us in voice (we are about to rejoin). */
+function cleanUp(quiet = false) {
   clearInterval(mixTimer);
   mixTimer = undefined;
   room = null;
@@ -183,9 +192,24 @@ function cleanUp() {
   silentSince.clear();
   players.clear();
   document.getElementById('voice-audio')?.replaceChildren();
-  useVoice.setState({ state: 'off', speaking: {} });
-  setVoiceState('off');
+  useVoice.setState(quiet ? { speaking: {} } : { state: 'off', speaking: {} });
+  if (!quiet) setVoiceState('off');
 }
+
+/**
+ * Each area has its own voice channel: through a gate, hang up and call the next area's,
+ * keeping the microphone as it was.
+ */
+usePresence.subscribe((s, prev) => {
+  if (s.area === prev.area || !room || !roomFor) return;
+  const lk = room;
+  const roomId = roomFor;
+  const mic = useVoice.getState().state !== 'muted';
+  lk.removeAllListeners();
+  cleanUp(true);
+  void lk.disconnect().catch(() => undefined);
+  void joinVoice(roomId, mic);
+});
 
 /** Subscribe to who we can hear, at the right volume; drop who we can't. */
 function mix() {

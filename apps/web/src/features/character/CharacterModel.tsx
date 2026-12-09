@@ -48,7 +48,7 @@ export interface CharacterMotion {
   /** A one-off animation (hug, kick…), timed from `start` (performance.now() / 1000). */
   action?: { kind: EmoteKind; start: number } | null;
   /** In the hands: a stick (held at the side), a cat (in both arms), a drink (at the chest). */
-  carry?: 'stick' | 'cat' | 'seeds' | 'fishfood' | 'tea' | 'coffee' | null;
+  carry?: 'stick' | 'cat' | 'seeds' | 'fishfood' | 'bread' | 'tea' | 'coffee' | null;
   /** The phin on the coffee is still dripping. */
   dripping?: boolean;
   /** Holding a rod out over the water; `bite` while the bobber is dipping. */
@@ -71,6 +71,7 @@ type Limbs = {
   stick: Group | null;
   seeds: Group | null;
   fishfood: Group | null;
+  bread: Group | null;
   phone: Group | null;
   cup: Group | null;
   steam: Group | null;
@@ -105,6 +106,7 @@ export function CharacterModel({
     stick: null,
     seeds: null,
     fishfood: null,
+    bread: null,
     phone: null,
     cup: null,
     steam: null,
@@ -287,6 +289,7 @@ export function CharacterModel({
     if (L.headset) L.headset.visible = shown(mood?.headset);
     if (limbs.current.seeds) limbs.current.seeds.visible = m?.carry === 'seeds';
     if (limbs.current.fishfood) limbs.current.fishfood.visible = m?.carry === 'fishfood';
+    if (limbs.current.bread) limbs.current.bread.visible = m?.carry === 'bread';
     if (limbs.current.stick) {
       limbs.current.stick.visible = m?.carry === 'stick' || pose.holding === 'stick';
     }
@@ -656,6 +659,24 @@ function HeldItems({ limbs }: { limbs: RefObject<Limbs> }) {
         <mesh position={[0.04, 0.12, 0]} rotation={[0, 0, -0.7]}>
           <cylinderGeometry args={[0.01, 0.012, 0.14, 4]} />
           <Mat color="#7a5533" />
+        </mesh>
+      </group>
+      <group
+        position={[0.06, -0.42, 0.05]}
+        rotation={[0, 0, 0.35]}
+        visible={false}
+        ref={(g) => {
+          limbs.current.bread = g;
+        }}
+      >
+        {/* A short bánh mì, a little torn at one end. */}
+        <mesh rotation={[0, 0, Math.PI / 2]} scale={[1, 1, 0.8]}>
+          <capsuleGeometry args={[0.035, 0.13, 4, 8]} />
+          <Mat color="#d69a52" />
+        </mesh>
+        <mesh position={[0.085, 0, 0]} scale={[0.6, 1, 0.8]}>
+          <sphereGeometry args={[0.03, 6, 5]} />
+          <Mat color="#f1dcb2" />
         </mesh>
       </group>
       <group

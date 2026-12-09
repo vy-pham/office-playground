@@ -1,7 +1,8 @@
 import {
+  AREA_WORLDS,
+  BREAD,
   type Character,
-  COURTYARD,
-  COURTYARD_SPAWN,
+  exitAt,
   FISH_FOOD,
   FISH_INFO,
   interactableById,
@@ -23,7 +24,7 @@ import { nowSeconds } from './fx';
 import { camera, cancelRoute, goTo, player, readMove, route, useWorldUi } from './input';
 import { arrive, dynamicThings } from './interact';
 import { setAnchor } from './labels';
-import { reportPose, standUp, usePresence } from './presence';
+import { reportPose, standUp, travel, usePresence } from './presence';
 import { setRendered } from './rendered';
 
 const WALK_SPEED = 3.2;
@@ -105,11 +106,13 @@ export const carryOf = (holding: string | null) =>
       ? 'seeds'
       : holding === FISH_FOOD
         ? 'fishfood'
-        : holding?.startsWith('stick:')
-          ? 'stick'
-          : holding?.startsWith('cat:')
-            ? 'cat'
-            : null;
+        : holding === BREAD
+          ? 'bread'
+          : holding?.startsWith('stick:')
+            ? 'stick'
+            : holding?.startsWith('cat:')
+              ? 'cat'
+              : null;
 
 const turnTowards = (from: number, to: number, k: number) => {
   const diff = Math.atan2(Math.sin(to - from), Math.cos(to - from));
@@ -123,13 +126,7 @@ const turnTowards = (from: number, to: number, k: number) => {
 export function Player({ character }: { character: Character }) {
   const group = useRef<Group>(null);
   const motion = useRef<CharacterMotion>({ speed: 0 });
-  const state = useRef({
-    x: COURTYARD_SPAWN.x as number,
-    z: COURTYARD_SPAWN.z as number,
-    vx: 0,
-    vz: 0,
-    facing: COURTYARD_SPAWN.facing as number,
-  });
+  const state = useRef({ x: player.x, z: player.z, vx: 0, vz: 0, facing: player.facing });
 
   // castShadow does not inherit: switch it on for every mesh of the (re)built character.
   // biome-ignore lint/correctness/useExhaustiveDependencies: rerun when the look changes
@@ -156,6 +153,13 @@ export function Player({ character }: { character: Character }) {
       else route.onArrive = then;
     }
     const move = readMove();
+    // Going through a gate: stand still until the next area is ready.
+    const travelling = !!usePresence.getState().travelling;
+    if (travelling) {
+      move.x = 0;
+      move.z = 0;
+      if (route.target) cancelRoute();
+    }
 
     // Camera-relative input → world direction.
     const cos = Math.cos(camera.yaw);
@@ -196,7 +200,7 @@ export function Player({ character }: { character: Character }) {
         { x: s.x, z: s.z },
         { x: s.vx * dt, z: s.vz * dt },
         PLAYER_RADIUS,
-        COURTYARD,
+        AREA_WORLDS[player.area],
       );
       moved = Math.hypot(next.x - s.x, next.z - s.z);
       s.x = next.x;
@@ -246,8 +250,14 @@ export function Player({ character }: { character: Character }) {
     }
     if (!player.seat) reportPose(s.x, s.z, s.facing, motion.current.speed, performance.now());
 
+    // Walked into an open gate: on to the next area.
+    if (!travelling && !player.seat && !player.teleport) {
+      const exit = exitAt(player.area, s);
+      if (exit) travel(exit.to);
+    }
+
     const ui = useWorldUi.getState();
-    const gate = nearbyGate(s);
+    const gate = nearbyGate(s, 3, player.area);
     // Hands full: the prompt is about what you hold (throw it, put it down).
     const near = player.seat
       ? interactableById(player.seat)
@@ -271,7 +281,7 @@ export function Player({ character }: { character: Character }) {
   });
 
   return (
-    <group ref={group} position={[COURTYARD_SPAWN.x, 0, COURTYARD_SPAWN.z]}>
+    <group ref={group} position={[player.x, 0, player.z]}>
       <CharacterModel character={character} motion={motion} />
     </group>
   );

@@ -135,6 +135,7 @@ export function createApp({
         : null,
     canEnter,
     displayName: async (id) => (await loadUserView(db, id, clock()))?.displayName ?? null,
+    areaOf: (id, roomId) => realtime.areaOf(id, roomId),
   });
   app.use(voiceRoutes(voice, authenticate(tokens)));
   app.use(roomsRoutes(rooms, authenticate(tokens), authLimiter));

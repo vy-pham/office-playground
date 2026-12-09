@@ -1,5 +1,13 @@
-import { COURTYARD_PATHS, COURTYARD_PLAZA, COURTYARD_PROPS, type Prop } from '@playground/shared';
+import {
+  AREA_PATHS,
+  AREA_PROPS,
+  AREA_SCENERY,
+  type AreaId,
+  COURTYARD_PLAZA,
+  type Prop,
+} from '@playground/shared';
 import { memo } from 'react';
+import { Aquarium, BreadBasket } from './props/Aquarium';
 import { FishBoard, FishingSpot, Lake, Reeds } from './props/Lake';
 import { WORLD } from './props/palette';
 import {
@@ -19,12 +27,12 @@ import {
 } from './props/Scenery';
 import { Bamboo, CoffeeBar, TeaHouse, TeaStove, TeaTable } from './props/TeaHouse';
 
-/** Static scenery of the main courtyard, rendered from the shared layout. */
-export const Courtyard = memo(function Courtyard() {
+/** Static scenery of one area (and the forest round it), rendered from the shared layout. */
+export const AreaScenery = memo(function AreaScenery({ area }: { area: AreaId }) {
   return (
     <group>
-      <Ground />
-      {COURTYARD_PROPS.map((prop, i) => (
+      <Ground area={area} />
+      {[...AREA_PROPS[area], ...AREA_SCENERY[area]].map((prop, i) => (
         // biome-ignore lint/suspicious/noArrayIndexKey: the layout is a constant list
         <PropView key={i} prop={prop} />
       ))}
@@ -76,10 +84,14 @@ function PropView({ prop }: { prop: Prop }) {
       return <Reeds {...prop} />;
     case 'altar':
       return <Altar {...prop} />;
+    case 'aquarium':
+      return <Aquarium {...prop} />;
+    case 'breadbag':
+      return <BreadBasket {...prop} />;
   }
 }
 
-function Ground() {
+function Ground({ area }: { area: AreaId }) {
   const plaza = COURTYARD_PLAZA;
   return (
     <group>
@@ -87,14 +99,16 @@ function Ground() {
         <planeGeometry args={[240, 240]} />
         <meshStandardMaterial color={WORLD.grass} roughness={1} />
       </mesh>
-      <mesh
-        position={[(plaza.minX + plaza.maxX) / 2, 0.02, (plaza.minZ + plaza.maxZ) / 2]}
-        receiveShadow
-      >
-        <boxGeometry args={[plaza.maxX - plaza.minX, 0.04, plaza.maxZ - plaza.minZ]} />
-        <Flat color={WORLD.paving} />
-      </mesh>
-      {COURTYARD_PATHS.map((p) => {
+      {area === 'courtyard' && (
+        <mesh
+          position={[(plaza.minX + plaza.maxX) / 2, 0.02, (plaza.minZ + plaza.maxZ) / 2]}
+          receiveShadow
+        >
+          <boxGeometry args={[plaza.maxX - plaza.minX, 0.04, plaza.maxZ - plaza.minZ]} />
+          <Flat color={WORLD.paving} />
+        </mesh>
+      )}
+      {AREA_PATHS[area].map((p) => {
         const dx = p.b.x - p.a.x;
         const dz = p.b.z - p.a.z;
         const length = Math.hypot(dx, dz);

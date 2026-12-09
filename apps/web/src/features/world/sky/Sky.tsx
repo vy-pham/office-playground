@@ -1,4 +1,4 @@
-import { LANTERNS } from '@playground/shared';
+import { type AreaId, areaAt, LANTERNS } from '@playground/shared';
 import { useFrame, useThree } from '@react-three/fiber';
 import { useMemo, useRef } from 'react';
 import {
@@ -36,7 +36,9 @@ const MIN_LIGHT_ELEVATION = 0.16;
  * Real-time sky: background and fog colour, ambient light, the sun or moon as the
  * shadow-casting light, visible sun/moon/stars, and lanterns that light up at night.
  */
-export function Sky() {
+export function Sky({ area }: { area: AreaId }) {
+  // Only the lanterns of this area light up (the others are not in the scene).
+  const here = useMemo(() => LANTERNS.filter((l) => areaAt(l) === area), [area]);
   const { scene } = useThree();
   const key = useRef<DirectionalLight>(null);
   const hemi = useRef<HemisphereLight>(null);
@@ -145,7 +147,7 @@ export function Sky() {
 
     lanternGlow.emissiveIntensity = 0.35 + 2.2 * sky.night;
     // Stone lanterns can be switched off: a dark window and no light.
-    LANTERNS.forEach((l, i) => {
+    here.forEach((l, i) => {
       const lit = lanternState.get(l.id) ?? true;
       const window = lanternWindows.get(l.id);
       if (window) {
@@ -212,7 +214,7 @@ export function Sky() {
         </points>
       </group>
 
-      {LANTERNS.map((l, i) => (
+      {here.map((l, i) => (
         <pointLight
           key={l.id}
           ref={(p) => {

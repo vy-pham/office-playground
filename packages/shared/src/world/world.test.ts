@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { type CollisionWorld, isFree, moveCircle, resolveObstacle, type Vec2 } from './collision';
 import {
+  AREA_PROPS,
   COURTYARD,
   COURTYARD_PROPS,
   COURTYARD_SPAWN,
@@ -68,7 +69,7 @@ describe('courtyard', () => {
   });
 
   it('can walk from the spawn to every gate', () => {
-    for (const gate of COURTYARD_PROPS) {
+    for (const gate of AREA_PROPS.courtyard) {
       if (gate.kind !== 'gate' || gate.id === 'main') continue;
       // Greedy walk with sliding; the layout leaves a clear route to each gate.
       let p: Vec2 = { x: COURTYARD_SPAWN.x, z: COURTYARD_SPAWN.z };

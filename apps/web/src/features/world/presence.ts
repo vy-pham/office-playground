@@ -4,6 +4,7 @@ import {
   type AnimalState,
   type AnimalTuple,
   type AppleView,
+  type AreaId,
   type CatchView,
   CHAT_HISTORY,
   type ChatMessage,
@@ -27,12 +28,13 @@ import { api, useSession } from '../../stores/session';
 import { ACTION_POSE, type EmoteKind } from '../character/poses';
 import { fishLocale, fishName, fortuneLevelName } from './fishNames';
 import { nowSeconds, pourFrom, shakeTree } from './fx';
-import { player } from './input';
+import { cancelRoute, player } from './input';
 import { removeAnchor } from './labels';
 import { playSound } from './sound';
 
 /**
- * The live connection to the courtyard: who else is here, where they are, and chat.
+ * The live connection to the area we are in (courtyard, tea clearing or lake shore): who
+ * else is here, where they are, and chat. Going through a gate swaps all of it.
  *
  * Positions change ten times a second, so they live in the plain `remotes` map read by the
  * frame loop. The zustand store only holds what the UI lists (names, looks, chat).
@@ -55,6 +57,10 @@ export interface Bubble {
 interface PresenceState {
   status: PresenceStatus;
   selfId: string | null;
+  /** The area we are in. */
+  area: AreaId;
+  /** Walking through a gate to this area, waiting for the server to let us in. */
+  travelling: AreaId | null;
   /** Everyone else, by id. */
   players: Record<string, PlayerView>;
   chat: ChatMessage[];
@@ -117,7 +123,10 @@ export type ToastKey =
   | 'brewCoffee'
   | 'cupDone'
   | 'cast'
-  | 'released';
+  | 'released'
+  | 'tankFed'
+  | 'bread'
+  | 'breadThrown';
 
 export interface AppleState extends AppleView {
   /** When it started falling (s); 0 = already on the ground when we arrived. */
@@ -153,6 +162,8 @@ export interface AnimalTarget {
 export const usePresence = create<PresenceState>(() => ({
   status: 'offline',
   selfId: null,
+  area: 'courtyard',
+  travelling: null,
   players: {},
   chat: [],
   bubbles: {},
@@ -281,7 +292,8 @@ export function reclaimPresence() {
 function reset(status: PresenceStatus) {
   for (const id of remotes.keys()) removeAnchor(`p:${id}`);
   remotes.clear();
-  usePresence.setState({ status, players: {} });
+  clearTimeout(travelTimer);
+  usePresence.setState({ status, players: {}, travelling: null });
 }
 
 async function open() {
@@ -340,11 +352,26 @@ function handle(msg: ServerMessage) {
     case 'welcome': {
       attempt = 0;
       const you = msg.you;
+      const moved = msg.area !== player.area;
       // First arrival: go where the server placed us (it spreads people out and remembers
-      // where we were). On a reconnect it echoes our own position back.
-      if (!welcomed || Math.hypot(you.x - player.x, you.z - player.z) > 0.5) {
+      // where we were). On a reconnect it echoes our own position back. Through a gate:
+      // just inside the next area.
+      if (!welcomed || moved || Math.hypot(you.x - player.x, you.z - player.z) > 0.5) {
         player.teleport = { x: you.x, z: you.z, facing: you.facing };
       }
+      if (moved) {
+        // A new place: nothing of the old one carries over.
+        cancelRoute();
+        player.area = msg.area;
+        player.emote = null;
+        for (const id of remotes.keys()) removeAnchor(`p:${id}`);
+        feedStarted.clear();
+        thrownSticks.clear();
+        for (const t of bubbleTimers.values()) clearTimeout(t);
+        bubbleTimers.clear();
+        usePresence.setState({ bubbles: {}, unread: 0, caught: null });
+      }
+      clearTimeout(travelTimer);
       welcomed = true;
       sent.x = Number.NaN;
       player.seat = you.seat;
@@ -378,6 +405,8 @@ function handle(msg: ServerMessage) {
       usePresence.setState({
         status: 'online',
         selfId: you.id,
+        area: msg.area,
+        travelling: null,
         players,
         chat: msg.chat,
         apples: [...apples.values()],
@@ -505,6 +534,9 @@ function handle(msg: ServerMessage) {
       if (self && msg.action === 'throwSeeds') toast('scattered');
       if (self && msg.action === 'takeFishFood') toast('fishFood');
       if (self && msg.action === 'throwFishFood') toast('fishFed');
+      if (self && msg.action === 'feedAquarium') toast('tankFed');
+      if (self && msg.action === 'takeBread') toast('bread');
+      if (self && msg.action === 'throwBread') toast('breadThrown');
       if (self && msg.action === 'brewTea') toast('brewTea');
       if (self && msg.action === 'pourTea') toast('pourTea');
       if (self && msg.action === 'brewCoffee') toast('brewCoffee');
@@ -566,6 +598,11 @@ function handle(msg: ServerMessage) {
       return;
     }
     case 'error': {
+      // Turned back at the gate (we were not quite in it): stay here.
+      if (usePresence.getState().travelling) {
+        clearTimeout(travelTimer);
+        usePresence.setState({ travelling: null });
+      }
       if (msg.code === 'RATE_LIMITED') {
         usePresence.setState({ slowDown: true });
         setTimeout(() => usePresence.setState({ slowDown: false }), 3000);
@@ -632,6 +669,25 @@ export function setVoiceState(state: VoiceState) {
   if (online()) socket?.send(JSON.stringify({ t: 'voice', state }));
 }
 
+let travelTimer: ReturnType<typeof setTimeout> | undefined;
+
+/**
+ * Walked into a gate: ask to go through. Our latest position goes first, so the server
+ * sees us in the gate. The scene swaps when its welcome for the next area arrives.
+ */
+export function travel(to: AreaId) {
+  if (!online() || usePresence.getState().travelling) return;
+  usePresence.setState({ travelling: to });
+  socket?.send(
+    JSON.stringify({ t: 'move', x: player.x, z: player.z, facing: player.facing, speed: 0 }),
+  );
+  socket?.send(JSON.stringify({ t: 'travel', to }));
+  Object.assign(sent, { x: player.x, z: player.z, facing: player.facing, speed: 0 });
+  // No answer (a dropped connection reconnects us where we are): give up waiting.
+  clearTimeout(travelTimer);
+  travelTimer = setTimeout(() => usePresence.setState({ travelling: null }), 5000);
+}
+
 /** Use something (the server checks range and answers for everyone). */
 export function act(id: string, action: ActionId) {
   if (!online()) return;
@@ -685,6 +741,7 @@ if (import.meta.env.DEV) {
     remotes,
     say,
     act,
+    travel,
     lanterns,
     apples,
   };
