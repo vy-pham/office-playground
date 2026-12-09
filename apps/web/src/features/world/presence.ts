@@ -19,6 +19,7 @@ import {
   type GameView,
   MOVE_INTERVAL_MS,
   type PlayerView,
+  type Reaction,
   type ServerMessage,
   type StatusKind,
   type StickView,
@@ -28,7 +29,7 @@ import {
 import { create } from 'zustand';
 import { API_URL } from '../../lib/config';
 import { api, useSession } from '../../stores/session';
-import { ACTION_POSE, type EmoteKind } from '../character/poses';
+import { ACTION_POSE, type EmoteKind, REACTION_POSE } from '../character/poses';
 import { fishLocale, fishName, fortuneLevelName } from './fishNames';
 import { nowSeconds, pourFrom, shakeTree } from './fx';
 import { cancelRoute, player } from './input';
@@ -69,6 +70,8 @@ interface PresenceState {
   chat: ChatMessage[];
   /** Speech bubble over each head, by player id (self included). */
   bubbles: Record<string, Bubble>;
+  /** The reaction floating over each head right now, by player id (self included). */
+  reactions: Record<string, { n: number; kind: Reaction }>;
   /** Chat messages that arrived while the chat panel was closed. */
   unread: number;
   chatOpen: boolean;
@@ -185,6 +188,7 @@ export const usePresence = create<PresenceState>(() => ({
   players: {},
   chat: [],
   bubbles: {},
+  reactions: {},
   unread: 0,
   chatOpen: false,
   chatChannel: stored(CHANNEL_KEY) === 'room' ? 'room' : 'area',
@@ -390,7 +394,9 @@ function handle(msg: ServerMessage) {
         thrownSticks.clear();
         for (const t of bubbleTimers.values()) clearTimeout(t);
         bubbleTimers.clear();
-        usePresence.setState({ bubbles: {}, unread: 0, caught: null });
+        for (const t of reactionTimers.values()) clearTimeout(t);
+        reactionTimers.clear();
+        usePresence.setState({ bubbles: {}, reactions: {}, unread: 0, caught: null });
       }
       clearTimeout(travelTimer);
       welcomed = true;
@@ -566,6 +572,18 @@ function handle(msg: ServerMessage) {
       usePresence.setState({ apples: [...apples.values()] });
       return;
     }
+    case 'react': {
+      const emote = { kind: REACTION_POSE[msg.kind], start: nowSeconds() };
+      if (msg.id === usePresence.getState().selfId) {
+        // Walking, the gesture is skipped (the emoji still shows); seated it plays.
+        if (!player.emote) player.emote = emote;
+      } else {
+        const r = remotes.get(msg.id);
+        if (r && !r.emote) r.emote = emote;
+      }
+      showReaction(msg.id, msg.kind);
+      return;
+    }
     case 'animals':
       setAnimals(msg.animals);
       return;
@@ -600,7 +618,8 @@ function handle(msg: ServerMessage) {
       usePresence.setState((s) => {
         const { [msg.id]: _, ...players } = s.players;
         const { [msg.id]: __, ...bubbles } = s.bubbles;
-        return { players, bubbles };
+        const { [msg.id]: ___, ...reactions } = s.reactions;
+        return { players, bubbles, reactions };
       });
       return;
     }
@@ -639,6 +658,33 @@ function handle(msg: ServerMessage) {
       return;
     }
   }
+}
+
+const reactionTimers = new Map<string, ReturnType<typeof setTimeout>>();
+let reactionCount = 0;
+/** How long a reaction floats over someone's head (ms). */
+export const REACTION_SHOW_MS = 2200;
+
+function showReaction(from: string, kind: Reaction) {
+  const n = ++reactionCount;
+  usePresence.setState((s) => ({ reactions: { ...s.reactions, [from]: { n, kind } } }));
+  clearTimeout(reactionTimers.get(from));
+  reactionTimers.set(
+    from,
+    setTimeout(() => {
+      usePresence.setState((s) => {
+        if (s.reactions[from]?.n !== n) return s;
+        const { [from]: _, ...reactions } = s.reactions;
+        return { reactions };
+      });
+    }, REACTION_SHOW_MS),
+  );
+}
+
+/** React (wave, clap…): everyone in the area sees the gesture and the emoji. */
+export function react(kind: Reaction) {
+  if (!online()) return;
+  socket?.send(JSON.stringify({ t: 'react', kind }));
 }
 
 /** A bubble stays long enough to read: 4 s plus a little per character, at most 10 s. */

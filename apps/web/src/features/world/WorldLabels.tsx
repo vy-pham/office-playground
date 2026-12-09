@@ -4,6 +4,8 @@ import {
   areaAt,
   GAME_TABLES,
   GATE_INFO,
+  REACTION_EMOJI,
+  type Reaction,
   type StatusView,
   TEA_TABLES,
   type TeapotView,
@@ -24,6 +26,7 @@ export function WorldLabels({ selfName, area }: { selfName: string; area: AreaId
   const t = useT();
   const players = usePresence((s) => s.players);
   const bubbles = usePresence((s) => s.bubbles);
+  const reactions = usePresence((s) => s.reactions);
   const selfId = usePresence((s) => s.selfId);
   const selfAway = usePresence((s) => s.selfAway);
   const selfStatus = useSession((s) => s.user?.status);
@@ -52,6 +55,7 @@ export function WorldLabels({ selfName, area }: { selfName: string; area: AreaId
           <NameTag
             name={p.name}
             bubble={bubbles[p.id]}
+            reaction={reactions[p.id]}
             status={p.status}
             away={p.away}
             voice={p.voice}
@@ -64,6 +68,7 @@ export function WorldLabels({ selfName, area }: { selfName: string; area: AreaId
         <NameTag
           name={selfName}
           bubble={selfId ? bubbles[selfId] : undefined}
+          reaction={selfId ? reactions[selfId] : undefined}
           status={selfStatus}
           away={selfAway}
           voice={selfVoice}
@@ -127,6 +132,7 @@ function GameLabel({ id, x, z }: { id: string; x: number; z: number }) {
 function NameTag({
   name,
   bubble,
+  reaction,
   self,
   status,
   away,
@@ -135,6 +141,7 @@ function NameTag({
 }: {
   name: string;
   bubble?: Bubble;
+  reaction?: { n: number; kind: Reaction };
   self?: boolean;
   status?: StatusView;
   away?: boolean;
@@ -148,7 +155,15 @@ function NameTag({
       ? STATUS_EMOJI[status.kind]
       : null;
   return (
-    <div className="mb-1 flex flex-col items-center">
+    <div className="relative mb-1 flex flex-col items-center">
+      {reaction && (
+        <span
+          key={reaction.n}
+          className="pointer-events-none absolute bottom-full left-1/2 mb-1 animate-react text-4xl drop-shadow"
+        >
+          {REACTION_EMOJI[reaction.kind]}
+        </span>
+      )}
       {bubble && (
         <div
           key={bubble.id}

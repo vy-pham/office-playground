@@ -334,6 +334,7 @@ const SHORTCUTS: Array<[keys: string[], label: MessageKey]> = [
   [['N'], 'help.notes'],
   [['T'], 'help.clock'],
   [['V'], 'help.voice'],
+  [['R', '1–6'], 'help.react'],
   [['?'], 'help.help'],
   [['Esc'], 'help.close'],
 ];

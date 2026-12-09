@@ -26,6 +26,7 @@ import { Joystick } from './Joystick';
 import { Minimap } from './Minimap';
 import { PeoplePanel } from './PeoplePanel';
 import { reclaimPresence, setChatOpen, usePresence } from './presence';
+import { ReactionPicker, toggleReactions, useReactionHotkeys, useReactionUi } from './Reactions';
 import { STATUS_EMOJI, StatusChip, StatusPanel } from './StatusPanel';
 import { timeIsOverridden, WORLD_LOCATION, worldNow } from './sky/worldTime';
 import { bindSound, toggleMute, useSound } from './sound';
@@ -69,9 +70,11 @@ export function Hud({
   const fishingOpen = useFishingUi((s) => s.open);
   const mapOpen = useUtilUi((s) => s.map);
   const helpOpen = useUtilUi((s) => s.panel === 'help');
+  const reactionsOpen = useReactionUi((s) => s.open);
   const muted = useSound((s) => s.muted);
   useChatHotkey();
   useUtilHotkeys();
+  useReactionHotkeys();
   useNotesSync(room);
   useEffect(() => bindSound(), []);
   useVoiceHotkey(room);
@@ -164,6 +167,7 @@ export function Hud({
             </div>
           </div>
         )}
+        <ReactionPicker />
         <div className="flex w-full items-end justify-between gap-3">
           <div className="flex-1">{touch && <Joystick label={t('world.joystick')} />}</div>
           <Glass className="pointer-events-auto flex items-center gap-1 rounded-full p-1.5">
@@ -186,6 +190,13 @@ export function Hud({
               active={statusOpen}
               onClick={() => setStatusOpen((v) => !v)}
               icon={<span className="text-base leading-none">{STATUS_EMOJI[myStatus]}</span>}
+            />
+            <ToolButton
+              label={`${t('toolbar.react')} (R)`}
+              active={reactionsOpen}
+              onClick={toggleReactions}
+              icon={<span className="text-base leading-none">😊</span>}
+              compact
             />
             <VoiceButtons room={room} />
             <ToolButton

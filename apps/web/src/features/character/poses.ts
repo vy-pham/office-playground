@@ -1,4 +1,4 @@
-import type { ActionId } from '@playground/shared';
+import type { ActionId, Reaction } from '@playground/shared';
 
 /**
  * One-off character animations as functions of time: each returns joint angles to add on
@@ -40,7 +40,20 @@ export type EmoteKind =
   /** Crouch at the water and let the fish slip out of the hands. */
   | 'release'
   /** A little bow with the cup of fortune sticks held out, shaken until one falls. */
-  | 'shake';
+  | 'shake'
+  // Reactions (anyone, any time):
+  /** Hand up high, waving hello. */
+  | 'greet'
+  /** Clapping in front of the chest. */
+  | 'clap'
+  /** Both arms curved over the head into a heart. */
+  | 'heart'
+  /** Hands on the belly, rocking back with laughter. */
+  | 'laugh'
+  /** Arm out in front, thumb up. */
+  | 'thumbsUp'
+  /** Both arms flung up, a little hop. */
+  | 'cheer';
 
 /** How long each plays (s). */
 export const EMOTE_SECONDS: Record<EmoteKind, number> = {
@@ -60,6 +73,12 @@ export const EMOTE_SECONDS: Record<EmoteKind, number> = {
   strike: 3.4,
   release: 1.6,
   shake: 2.2,
+  greet: 1.8,
+  clap: 1.6,
+  heart: 1.8,
+  laugh: 1.8,
+  thumbsUp: 1.4,
+  cheer: 1.6,
 };
 
 /** Which animation an action plays. */
@@ -367,5 +386,88 @@ export function poseAt(kind: EmoteKind, e: number): Pose {
         lean: 0.22 * k + rattle * 0.25,
       };
     }
+    case 'greet': {
+      // Right arm raised out to the side (clear of the big head), waving from the elbow.
+      const k = bell(0, 0.25, total - 0.3, total, e);
+      return {
+        ...REST_POSE,
+        armR: [-1.7 * k, 1.05 * k],
+        elbowR: (-0.6 + Math.sin(e * 14) * 0.45) * k,
+      };
+    }
+    case 'clap': {
+      // Hands meet in front of the chest a few times a second.
+      const k = bell(0, 0.2, total - 0.25, total, e);
+      const shut = Math.abs(Math.sin(e * 11));
+      return {
+        ...REST_POSE,
+        armL: [-1.2 * k, (0.15 + 0.35 * shut) * k],
+        armR: [-1.2 * k, -(0.15 + 0.35 * shut) * k],
+        elbowL: -0.55 * k,
+        elbowR: -0.55 * k,
+      };
+    }
+    case 'heart': {
+      // Both hands up in front of the face, fingertips touching in a heart.
+      const k = bell(0, 0.3, total - 0.35, total, e);
+      const sway = Math.sin(e * 4) * 0.05 * k;
+      return {
+        ...REST_POSE,
+        armL: [-1.55 * k, 0.5 * k],
+        armR: [-1.55 * k, -0.5 * k],
+        elbowL: -1.15 * k,
+        elbowR: -1.15 * k,
+        rootZ: sway,
+      };
+    }
+    case 'laugh': {
+      const k = bell(0, 0.2, total - 0.3, total, e);
+      const shake = Math.sin(e * 22) * 0.05 * k;
+      return {
+        ...REST_POSE,
+        armL: [-0.45 * k, 0.4 * k],
+        armR: [-0.45 * k, -0.4 * k],
+        elbowL: -1.15 * k,
+        elbowR: -1.15 * k,
+        lean: -0.14 * k + shake,
+        rootY: Math.abs(Math.sin(e * 11)) * 0.02 * k,
+      };
+    }
+    case 'thumbsUp': {
+      const k = bell(0, 0.2, total - 0.3, total, e);
+      return {
+        ...REST_POSE,
+        armR: [-1.35 * k, -0.25 * k],
+        elbowR: -0.75 * k,
+        lean: -0.04 * k,
+      };
+    }
+    case 'cheer': {
+      // Arms up in a V and a couple of little hops.
+      const k = bell(0, 0.2, total - 0.3, total, e);
+      const hop = Math.abs(Math.sin(e * 7.5));
+      return {
+        ...REST_POSE,
+        armL: [-2.3 * k, -1.0 * k],
+        armR: [-2.3 * k, 1.0 * k],
+        elbowL: -0.2 * k,
+        elbowR: -0.2 * k,
+        legL: -0.25 * hop * k,
+        legR: -0.25 * hop * k,
+        kneeL: 0.5 * hop * k,
+        kneeR: 0.5 * hop * k,
+        rootY: 0.1 * hop * k,
+      };
+    }
   }
 }
+
+/** The gesture each reaction plays. */
+export const REACTION_POSE: Record<Reaction, EmoteKind> = {
+  wave: 'greet',
+  clap: 'clap',
+  heart: 'heart',
+  laugh: 'laugh',
+  thumbsUp: 'thumbsUp',
+  party: 'cheer',
+};

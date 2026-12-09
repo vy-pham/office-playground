@@ -23,6 +23,23 @@ import type { CupView, TeapotView } from './world/tea';
  * decides an outcome (seats, fish) will be server-side when it exists.
  */
 
+/**
+ * Quick reactions anyone can show: a gesture plus an emoji floating over the head.
+ * Keys 1–6 in the picker (R), in this order.
+ */
+export const REACTIONS = ['wave', 'clap', 'heart', 'laugh', 'thumbsUp', 'party'] as const;
+export type Reaction = (typeof REACTIONS)[number];
+export const REACTION_EMOJI: Record<Reaction, string> = {
+  wave: '👋',
+  clap: '👏',
+  heart: '❤️',
+  laugh: '😂',
+  thumbsUp: '👍',
+  party: '🎉',
+};
+/** One reaction per this long at most (ms); more are ignored. */
+export const REACTION_GAP_MS = 800;
+
 /** How often a walking client reports its position, and the server broadcasts moves. */
 export const MOVE_INTERVAL_MS = 100;
 export const CHAT_MAX_LENGTH = 200;
@@ -88,6 +105,8 @@ export const ClientMessageSchema = z.discriminatedUnion('t', [
   z.object({ t: z.literal('travel'), to: z.enum(AREA_IDS) }),
   /** Something at a game table in the play yard: sit, move, bet… */
   z.object({ t: z.literal('game'), table: z.string().min(1).max(40), op: GameOpSchema }),
+  /** A quick reaction (wave, clap…) everyone around sees. */
+  z.object({ t: z.literal('react'), kind: z.enum(REACTIONS) }),
 ]);
 export type ClientMessage = z.infer<typeof ClientMessageSchema>;
 
@@ -226,4 +245,6 @@ export type ServerMessage =
   | { t: 'teapot'; table: string; pot: TeapotView | null }
   /** A game table changed (a move, someone sat down, the dice). */
   | { t: 'game'; game: GameView }
+  /** Someone reacted (their gesture, and the emoji over their head). */
+  | { t: 'react'; id: string; kind: Reaction }
   | { t: 'error'; code: ActionError };

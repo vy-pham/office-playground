@@ -28,6 +28,7 @@ import {
   nearWater,
   PLAYER_RADIUS,
   type PlayerView,
+  REACTION_GAP_MS,
   type SeatSpot,
   type ServerMessage,
   seatPose,
@@ -95,6 +96,8 @@ export interface Client {
   lastActionAt: number;
   /** Waiting on the database for a cast or a catch. */
   busy?: boolean;
+  /** When they last reacted (wave, clap…). */
+  lastReactAt?: number;
 }
 
 export type Pose = { x: number; z: number; facing: number };
@@ -284,6 +287,12 @@ export class Room {
         else if (out) this.broadcast({ t: 'game', game: out.view });
         return;
       }
+      case 'react':
+        // Gestures are just for show: anyone may react, seated, fishing or walking.
+        if (now - (client.lastReactAt ?? 0) < REACTION_GAP_MS) return;
+        client.lastReactAt = now;
+        this.broadcast({ t: 'react', id: client.view.id, kind: msg.kind });
+        return;
       case 'voice':
         if (client.view.voice !== msg.state) {
           client.view.voice = msg.state;
