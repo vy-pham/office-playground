@@ -4,6 +4,7 @@ import { Glass } from '../../components/ui';
 import { errorText, useLocale, useT } from '../../i18n';
 import type { MessageKey } from '../../i18n/messages';
 import { api } from '../../stores/session';
+import { closeDesk } from './desks';
 import { closeFishing, toggleFishing } from './fishingUi';
 import { fortuneLevelName } from './fishNames';
 import { localTimeZone, usePresence } from './presence';
@@ -44,6 +45,7 @@ export function useUtilHotkeys() {
         closeUtil();
         closeFishing();
         closeGame();
+        closeDesk();
         useUtilUi.setState({ map: false });
         return;
       } else return;

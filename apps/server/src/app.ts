@@ -11,6 +11,8 @@ import type { Mailer } from './mail/mailer';
 import { authRoutes } from './modules/auth/auth.routes';
 import { AuthService } from './modules/auth/auth.service';
 import { TokenService } from './modules/auth/token.service';
+import { desksRoutes } from './modules/desks/desks.routes';
+import { DesksService } from './modules/desks/desks.service';
 import { fishingRoutes } from './modules/fishing/fishing.routes';
 import { FishingService } from './modules/fishing/fishing.service';
 import { notesRoutes } from './modules/notes/notes.routes';
@@ -103,6 +105,7 @@ export function createApp({
     loadUser: (id) => loadUserView(db, id, clock()),
     canEnter,
     onChat: (roomId, m) => quietly(push.chatSaid(roomId, m.from, m.name, m.text)),
+    deskOwner: (roomId, deskId) => desks.ownerOf(roomId, deskId),
   });
   rooms = new RoomsService({
     db,
@@ -111,6 +114,7 @@ export function createApp({
     closeRoom: (id) => {
       realtime.closeRoom(id);
       void notes.clearRoom(id);
+      void desks.clearRoom(id);
     },
   });
   const notes = new NotesService({
@@ -122,6 +126,14 @@ export function createApp({
   });
   app.use(fishingRoutes(fishing, authenticate(tokens)));
   app.use(notesRoutes(notes, authenticate(tokens)));
+  const desks = new DesksService({
+    db,
+    clock,
+    canEnter,
+    seatOf: (userId, roomId) => realtime.seatOf(userId, roomId),
+    changed: (roomId) => realtime.desksChanged(roomId),
+  });
+  app.use(desksRoutes(desks, authenticate(tokens)));
   app.use(pushRoutes(push, authenticate(tokens)));
   const voice = new VoiceService({
     config:

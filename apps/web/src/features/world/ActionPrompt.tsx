@@ -1,6 +1,7 @@
 import {
   ACTIONS,
   AQUARIUMS,
+  deskOfSeat,
   GAME_TABLES,
   inReach,
   isDrink,
@@ -11,6 +12,8 @@ import { type ReactNode, useEffect, useState } from 'react';
 import { Glass } from '../../components/ui';
 import { useT } from '../../i18n';
 import type { MessageKey } from '../../i18n/messages';
+import { useSession } from '../../stores/session';
+import { openDesk, useDesks } from './desks';
 import { input, player, useWorldUi } from './input';
 import { actOnHeld, heldAction, interactWith, putDownDrink } from './interact';
 import { act, standUp, usePresence } from './presence';
@@ -56,6 +59,11 @@ export function ActionPrompt() {
     const tank = AQUARIUMS.find((a) => a.id === focus.id);
     return !!tank && s.feeds.some((f) => f.kind === 'tank' && f.x === tank.x && f.z === tank.z);
   });
+  // A desk chair: whose desk it is.
+  const desk = focus?.kind === 'seat' ? deskOfSeat(focus.id) : null;
+  const deskOwner = useDesks((s) => (desk ? s.desks[desk] : undefined));
+  const selfId = useSession((s) => s.user?.id);
+  const othersDesk = !!deskOwner && deskOwner.ownerId !== selfId;
   const seatTaken = usePresence(
     (s) => focus?.kind === 'seat' && Object.values(s.players).some((p) => p.seat === focus.id),
   );
@@ -138,15 +146,30 @@ export function ActionPrompt() {
   } else if (seated) {
     choices.push({ key: 'F', label: t('act.stand'), onClick: standUp });
     if (held) heldChoices(['1', '2']);
-    else pourChoice('1');
+    else if (desk) {
+      choices.push({
+        key: '1',
+        label: t(deskOwner ? 'act.myDesk' : 'act.claimDesk'),
+        onClick: () => openDesk(desk),
+      });
+    } else pourChoice('1');
   } else if (held) {
     heldChoices(['F', '2']);
   } else if (focus) {
     const table = focus.kind === 'gametable' && GAME_TABLES.find((g) => g.id === focus.id);
-    title = table ? t(`game.${table.game}` as MessageKey) : t(`thing.${focus.kind}` as MessageKey);
+    title = table
+      ? t(`game.${table.game}` as MessageKey)
+      : desk
+        ? deskOwner
+          ? othersDesk
+            ? t('desk.of', { name: deskOwner.ownerName })
+            : t('desk.ofYou')
+          : t('thing.desk')
+        : t(`thing.${focus.kind}` as MessageKey);
     const actions = ACTIONS[focus.kind];
     const many = actions.length > 1;
-    if (catOnSeat) note = t('act.catOnSeat');
+    if (othersDesk) note = t('desk.onlyOwner');
+    else if (catOnSeat) note = t('act.catOnSeat');
     else if (seatTaken) note = t('act.seatTaken');
     else if (focus.kind === 'teatable') pourChoice('F');
     else if (tankFed) note = t('aquarium.eating');

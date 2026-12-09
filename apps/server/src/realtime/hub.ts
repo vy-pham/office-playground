@@ -45,6 +45,8 @@ export interface RealtimeDeps {
   clock?: () => Date;
   /** Every chat line said in any room. */
   onChat?: (roomId: string, message: ChatMessage) => void;
+  /** Who owns a desk in a room's office (only they sit at it). */
+  deskOwner?: (roomId: string, deskId: string) => string | undefined;
 }
 
 /**
@@ -108,6 +110,7 @@ export class RealtimeHub {
         this.deps.fishing,
         onChat && ((message) => onChat(id, message)),
         this.lobby(id),
+        (desk) => this.deps.deskOwner?.(id, desk),
       );
       this.rooms.set(key, room);
     }
@@ -162,6 +165,18 @@ export class RealtimeHub {
   /** A room's notice board changed. */
   notesChanged(roomId: string) {
     for (const r of this.areasOf(roomId)) r.notesChanged();
+  }
+
+  /** Someone took, decorated or gave up a desk in a room's office. */
+  desksChanged(roomId: string) {
+    // Only the office shows desks; anyone walking in fetches them then.
+    this.rooms.get(`${roomId}/office`)?.desksChanged();
+  }
+
+  /** The seat this person sits on, if they are in this room. */
+  seatOf(userId: string, roomId: string): string | null {
+    const client = this.clients.get(userId);
+    return client && client.room.id === roomId ? client.view.seat : null;
   }
 
   /** The room was deleted: send everyone in it away and forget it. */
