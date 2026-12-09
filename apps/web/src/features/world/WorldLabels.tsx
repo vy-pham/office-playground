@@ -2,6 +2,7 @@ import {
   AREA_PROPS,
   type AreaId,
   areaAt,
+  GAME_TABLES,
   GATE_INFO,
   type StatusView,
   TEA_TABLES,
@@ -42,6 +43,9 @@ export function WorldLabels({ selfName, area }: { selfName: string; area: AreaId
       ))}
       {TEA_TABLES.filter((table) => areaAt(table) === area).map((table) => (
         <TeapotLabel key={table.id} id={table.id} x={table.x} z={table.z} />
+      ))}
+      {GAME_TABLES.filter((table) => areaAt(table) === area).map((table) => (
+        <GameLabel key={table.id} id={table.id} x={table.x} z={table.z} />
       ))}
       {Object.values(players).map((p) => (
         <WorldLabel key={p.id} id={`p:${p.id}`}>
@@ -88,6 +92,33 @@ function TeapotLabel({ id, x, z }: { id: string; x: number; z: number }) {
     <WorldLabel id={`teapot:${id}`} position={[x, 1.45, z]}>
       <div className="whitespace-nowrap rounded-full bg-paper/90 px-3 py-1 font-semibold text-ink text-sm shadow">
         🍵 {steeping ? t('tea.labelSteeping') : t('tea.label', { n: pot.cups })}
+      </div>
+    </WorldLabel>
+  );
+}
+
+/** Over each game table: the game, and who is playing or that a seat is free. */
+function GameLabel({ id, x, z }: { id: string; x: number; z: number }) {
+  const t = useT();
+  const game = usePresence((s) => s.games[id]);
+  if (!game) return null;
+  let line: string;
+  if (game.game === 'baucua') {
+    line =
+      game.phase === 'shaking'
+        ? t('bc.shaking')
+        : game.bets.length > 0
+          ? `${game.bets.length} 👤`
+          : t('bc.waiting');
+  } else {
+    const [a, b] = game.seats;
+    line = a && b ? t('game.label.playing', { a: a.name, b: b.name }) : t('game.label.open');
+  }
+  return (
+    <WorldLabel id={`game:${id}`} position={[x, 1.5, z]}>
+      <div className="whitespace-nowrap rounded-2xl bg-paper/90 px-3 py-1 text-center text-ink shadow">
+        <p className="font-semibold text-sm">{t(`game.${game.game}` as MessageKey)}</p>
+        <p className="text-muted-dark text-xs">{line}</p>
       </div>
     </WorldLabel>
   );

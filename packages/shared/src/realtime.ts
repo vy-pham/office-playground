@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import type { Character } from './character';
+import { GameOpSchema, type GameView } from './games';
 import type { StatusView } from './status';
 import { type VoiceState, VoiceStateSchema } from './voice';
 import type { AnimalTuple, FeedView, StickView } from './world/animals';
@@ -85,6 +86,8 @@ export const ClientMessageSchema = z.discriminatedUnion('t', [
   z.object({ t: z.literal('voice'), state: VoiceStateSchema }),
   /** Walking through a gate into another area (you must be in the gate). */
   z.object({ t: z.literal('travel'), to: z.enum(AREA_IDS) }),
+  /** Something at a game table in the play yard: sit, move, bet… */
+  z.object({ t: z.literal('game'), table: z.string().min(1).max(40), op: GameOpSchema }),
 ]);
 export type ClientMessage = z.infer<typeof ClientMessageSchema>;
 
@@ -144,6 +147,8 @@ export interface WorldState {
   feeds: FeedView[];
   /** Table id → the pot of tea on it. */
   teapots: Record<string, TeapotView>;
+  /** The game tables of the play yard (none elsewhere). */
+  games: GameView[];
 }
 
 /** A one-off animation someone plays (everyone sees it), and its effect on the world. */
@@ -184,7 +189,12 @@ export type ActionError =
   /** The bag is full: let some go first. */
   | 'BAG_FULL'
   /** The fish in that tank were fed a moment ago. */
-  | 'FED';
+  | 'FED'
+  /** Game tables: wait for your turn; that move is not allowed; out of points; too late to bet. */
+  | 'NOT_YOUR_TURN'
+  | 'BAD_MOVE'
+  | 'NO_POINTS'
+  | 'BETS_CLOSED';
 
 export type ServerMessage =
   | {
@@ -214,4 +224,6 @@ export type ServerMessage =
   | { t: 'notes' }
   /** A pot was brewed, poured from, emptied or cleared away. */
   | { t: 'teapot'; table: string; pot: TeapotView | null }
+  /** A game table changed (a move, someone sat down, the dice). */
+  | { t: 'game'; game: GameView }
   | { t: 'error'; code: ActionError };

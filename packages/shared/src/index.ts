@@ -2,6 +2,7 @@ export * from './auth';
 export * from './character';
 export * from './errors';
 export * from './fortunes';
+export * from './games';
 export * from './notes';
 export * from './push';
 export * from './realtime';

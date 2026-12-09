@@ -26,9 +26,16 @@ describe('areas', () => {
     }
   });
 
-  it('the courtyard leads to the tea clearing and the lake, and both lead back', () => {
+  it('the courtyard leads to the tea clearing, the lake and the play yard; all lead back', () => {
     const links = AREA_IDS.flatMap((a) => AREA_EXITS[a].map((e) => `${a}>${e.to}`)).sort();
-    expect(links).toEqual(['courtyard>lake', 'courtyard>tea', 'lake>courtyard', 'tea>courtyard']);
+    expect(links).toEqual([
+      'courtyard>games',
+      'courtyard>lake',
+      'courtyard>tea',
+      'games>courtyard',
+      'lake>courtyard',
+      'tea>courtyard',
+    ]);
   });
 
   it('walking into a gate is noticed, and you come out clear of the gate on the other side', () => {

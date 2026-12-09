@@ -46,9 +46,9 @@ const teaSpawn = AREA_SPAWNS.tea;
 
 describe('interactions', () => {
   it('has two seats per bench, every lantern, and the trees inside the walls', () => {
-    // Four benches in the yard, two at the tea table, one by the lake.
-    expect(SEATS).toHaveLength(14);
-    expect(LANTERNS).toHaveLength(12);
+    // Four benches in the yard, two at the tea table, one by the lake, one in the play yard.
+    expect(SEATS).toHaveLength(16);
+    expect(LANTERNS).toHaveLength(15);
     expect(TREES).toHaveLength(10);
   });
 

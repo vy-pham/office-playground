@@ -5,10 +5,17 @@ import { api } from '../../stores/session';
 /** Which utility panel is open (notice board, everyone's time, shortcuts), and the map. */
 export type UtilPanel = 'notes' | 'clock' | 'help';
 
-export const useUtilUi = create<{ panel: UtilPanel | null; map: boolean }>(() => ({
-  panel: null,
-  map: false,
-}));
+export const useUtilUi = create<{ panel: UtilPanel | null; map: boolean; game: string | null }>(
+  () => ({
+    panel: null,
+    map: false,
+    game: null,
+  }),
+);
+
+/** The game table whose board is open (play yard). */
+export const openGame = (table: string) => useUtilUi.setState({ game: table, panel: null });
+export const closeGame = () => useUtilUi.setState({ game: null });
 
 export const openUtil = (panel: UtilPanel) => useUtilUi.setState({ panel });
 export const toggleUtil = (panel: UtilPanel) =>

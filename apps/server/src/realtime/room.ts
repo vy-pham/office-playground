@@ -37,6 +37,7 @@ import type { WebSocket } from 'ws';
 import { newOpaqueToken } from '../lib/crypto';
 import { AnimalSim } from './animals';
 import { Angling, type FishStore } from './fishing';
+import { GameTables } from './games';
 import { putDown, TeaHouse } from './tea';
 import { CourtyardThings } from './things';
 
@@ -121,6 +122,7 @@ export class Room {
   readonly things: CourtyardThings;
   readonly animals: AnimalSim;
   readonly tea: TeaHouse;
+  readonly games: GameTables;
   readonly angling: Angling;
   private readonly world: CollisionWorld;
 
@@ -142,6 +144,7 @@ export class Room {
     // Cats nap on the same seats people sit on.
     this.animals = new AnimalSim(now, random, this.things.seats, area);
     this.tea = new TeaHouse(now);
+    this.games = new GameTables(now, random, area);
   }
 
   /** The notice board changed (REST API): everyone fetches it again. */
@@ -188,6 +191,7 @@ export class Room {
         sticks: this.animals.stickViews(),
         feeds: this.animals.feedViews(),
         teapots: this.tea.state(),
+        games: this.games.views(),
       },
     });
     this.broadcast({ t: previous ? 'update' : 'join', player: client.view }, id);
@@ -215,6 +219,7 @@ export class Room {
     this.lastSeen.set(id, { ...spot, facing, at: this.now() });
     client.view.seat = null;
     this.broadcast({ t: 'leave', id });
+    for (const game of this.games.leave(id)) this.broadcast({ t: 'game', game });
   }
 
   /** The profile or look changed: show it to everyone. */
@@ -269,6 +274,16 @@ export class Room {
           this.broadcast({ t: 'update', player: client.view });
         }
         return;
+      case 'game': {
+        const out = this.games.act(
+          { id: client.view.id, name: client.view.name },
+          msg.table,
+          msg.op,
+        );
+        if (out && 'error' in out) this.send(client, { t: 'error', code: out.error });
+        else if (out) this.broadcast({ t: 'game', game: out.view });
+        return;
+      }
       case 'voice':
         if (client.view.voice !== msg.state) {
           client.view.voice = msg.state;
@@ -738,6 +753,7 @@ export class Room {
     if (feeds) this.broadcast({ t: 'feeds', feeds: this.animals.feedViews() });
     for (const player of players) this.broadcast({ t: 'update', player });
     for (const table of this.tea.clearCold()) this.broadcast({ t: 'teapot', table, pot: null });
+    for (const game of this.games.tick()) this.broadcast({ t: 'game', game });
     // Bites nobody struck at: the fish got away.
     for (const id of this.angling.missed()) {
       const c = this.clients.get(id);

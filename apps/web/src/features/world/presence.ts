@@ -15,6 +15,8 @@ import {
   type FishingView,
   FORTUNES,
   formatWeight,
+  type GameOp,
+  type GameView,
   MOVE_INTERVAL_MS,
   type PlayerView,
   type ServerMessage,
@@ -94,6 +96,8 @@ interface PresenceState {
   selfVoice: VoiceState;
   /** Table id → the pot of tea on it. */
   teapots: Record<string, TeapotView>;
+  /** Game tables in this area (the play yard), by id. */
+  games: Record<string, GameView>;
   /** What is in our hands (for the prompt: sips left, a phin still dripping). */
   cup: CupView | null;
   /** Our line in the water. */
@@ -195,6 +199,7 @@ export const usePresence = create<PresenceState>(() => ({
   selfAway: false,
   selfVoice: 'off',
   teapots: {},
+  games: {},
   cup: null,
   fishing: null,
   caught: null,
@@ -428,6 +433,7 @@ function handle(msg: ServerMessage) {
         apples: [...apples.values()],
         lit: msg.world.lanterns,
         teapots: msg.world.teapots,
+        games: Object.fromEntries(msg.world.games.map((g) => [g.id, g])),
         cup: you.cup,
         fishing: you.fishing,
       });
@@ -571,6 +577,9 @@ function handle(msg: ServerMessage) {
       if (msg.thrown)
         thrownSticks.set(msg.thrown.id, { from: msg.thrown.from, start: nowSeconds() });
       setSticks(msg.sticks);
+      return;
+    case 'game':
+      usePresence.setState((s) => ({ games: { ...s.games, [msg.game.id]: msg.game } }));
       return;
     case 'teapot':
       usePresence.setState((s) => {
@@ -724,6 +733,12 @@ export function travel(to: AreaId) {
 export function act(id: string, action: ActionId) {
   if (!online()) return;
   socket?.send(JSON.stringify({ t: 'act', id, action }));
+}
+
+/** Something at a game table: sit, move, bet… (the server checks it and tells everyone). */
+export function gameOp(table: string, op: GameOp) {
+  if (!online()) return;
+  socket?.send(JSON.stringify({ t: 'game', table, op }));
 }
 
 /** Get up from the seat (once; the server's update moves us beside the bench). */
