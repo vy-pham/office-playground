@@ -72,7 +72,7 @@ export default function World({
         )}
         <FishingLines />
         <CameraRig />
-        <Occlusion />
+        <Occlusion area={area} />
         <LabelProjector />
       </Canvas>
 
