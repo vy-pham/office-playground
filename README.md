@@ -90,6 +90,19 @@ Xem [apps/server/.env.example](apps/server/.env.example). Khi `NODE_ENV=producti
 - `CORS_ORIGINS`: thêm `capacitor://localhost,https://localhost` để app iOS / Android gọi được API.
 - Push: `FCM_SERVICE_ACCOUNT` (Android), `APNS_KEY_ID`, `APNS_TEAM_ID`, `APNS_PRIVATE_KEY`, `APNS_BUNDLE_ID`, `APNS_PRODUCTION` (iOS). Xem phần "App mobile".
 
+## Deploy
+
+Web trên **Vercel**, API trên **Render**, database **Neon** (Postgres), email qua **Resend**. Mọi thứ đặt ở vùng Singapore / Tokyo.
+
+- **Vercel** (project root `apps/web`, cấu hình trong [apps/web/vercel.json](apps/web/vercel.json)): push lên `main` là deploy production, mỗi PR có link preview. Biến môi trường: `VITE_API_URL=https://<api>.onrender.com` (không có `/api`).
+- **Render** (web service, root là gốc repo):
+  - Build: `pnpm install --frozen-lockfile --prod=false && pnpm --filter @playground/server build`
+  - Start: `node apps/server/dist/main.js`
+  - Biến môi trường: `NODE_ENV=production`, `NODE_VERSION=24`, `TRUST_PROXY=1`, `MIGRATIONS_DIR=apps/server/drizzle`, `JWT_SECRET`, `DATABASE_URL` (Neon, kết nối trực tiếp, `sslmode=verify-full`), `SMTP_URL`, `MAIL_FROM`, `CORS_ORIGINS=https://<web>.vercel.app`.
+  - Migration tự chạy khi server khởi động. Chỉ chạy **1 instance** (phòng và bàn chơi nằm trong bộ nhớ).
+  - Gói Free ngủ sau 15 phút không có ai, lần mở đầu chờ khoảng 1 phút và người đang online bị ngắt.
+- **Resend**: domain gửi mail đã xác minh, API key chỉ có quyền gửi. Gói Free của Render chặn cổng SMTP 25/465/587, nên dùng cổng 2587: `SMTP_URL=smtp://resend:<API_KEY>@smtp.resend.com:2587`.
+
 ## Voice chat
 
 Dùng **LiveKit**. Mỗi khu trong mỗi phòng của playground là một phòng LiveKit (`playground-<id>.<khu>`, ví dụ `playground-main.tea`); server chỉ phát token cho người vào được phòng đó, quyền phát chỉ là micro.
