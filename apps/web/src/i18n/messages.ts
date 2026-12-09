@@ -334,6 +334,35 @@ const vi = {
   'toolbar.mute': 'Tắt âm thanh',
   'toolbar.unmute': 'Bật âm thanh',
   'toolbar.help': 'Phím tắt',
+  'tour.title': 'Hướng dẫn',
+  'tour.next': 'Tiếp',
+  'tour.skip': 'Bỏ qua',
+  'tour.done': 'Bắt đầu thôi',
+  'tour.again': 'Xem lại hướng dẫn',
+  'tour.tryIt': 'Thử ngay nhé, xong là tự qua bước sau',
+  'tour.welcome.title': '👋 Chào mừng tới Office Playground',
+  'tour.welcome.body':
+    'Đây là khu vườn chung để cả nhóm gặp nhau khi làm việc từ xa. Vài bước ngắn để bạn làm quen.',
+  'tour.move.title': '🚶 Đi lại',
+  'tour.move.body':
+    'Dùng W A S D hoặc phím mũi tên để đi, giữ Shift để chạy. Hoặc bấm chuột trái lên mặt đất để tự đi tới đó. Giữ chuột phải và kéo để xoay góc nhìn.',
+  'tour.move.bodyTouch':
+    'Kéo cần điều khiển ở góc dưới để đi, hoặc chạm lên mặt đất để tự đi tới đó.',
+  'tour.use.title': '✋ Dùng đồ vật',
+  'tour.use.body':
+    'Lại gần ghế đá, đèn, cây, con chó… sẽ hiện gợi ý: bấm F (hoặc 1/2/3) để làm. Bấm thẳng vào đồ vật cũng được.',
+  'tour.use.bodyTouch':
+    'Lại gần ghế đá, đèn, cây, con chó… sẽ hiện nút gợi ý: chạm để làm. Chạm thẳng vào đồ vật cũng được.',
+  'tour.chat.title': '💬 Trò chuyện',
+  'tour.chat.body':
+    'Bấm Enter (hoặc nút Trò chuyện) để chat với người cùng khu; lời nói hiện thành bong bóng trên đầu bạn.',
+  'tour.react.title': '😊 Biểu cảm',
+  'tour.react.body': 'Bấm R rồi chọn 1–6 để vẫy tay, vỗ tay, thả tim… với đồng nghiệp.',
+  'tour.map.title': '🗺️ Bản đồ và các khu',
+  'tour.map.body': 'Bấm M để mở bản đồ. Đi qua các cổng để sang Hiên trà, Bên hồ sen và Sân chơi.',
+  'tour.status.title': '💻 Trạng thái',
+  'tour.status.body':
+    'Nút Trạng thái cho mọi người biết bạn đang làm việc, tập trung, họp hay nghỉ. Bấm ? bất cứ lúc nào để xem các phím tắt.',
   'toolbar.react': 'Biểu cảm',
   'help.react': 'Biểu cảm (vẫy tay, vỗ tay…)',
   'react.wave': 'Vẫy tay',
@@ -783,6 +812,36 @@ const en: Record<MessageKey, string> = {
   'toolbar.mute': 'Mute',
   'toolbar.unmute': 'Unmute',
   'toolbar.help': 'Shortcuts',
+  'tour.title': 'Guide',
+  'tour.next': 'Next',
+  'tour.skip': 'Skip',
+  'tour.done': "Let's go",
+  'tour.again': 'Show the guide again',
+  'tour.tryIt': 'Try it now: the next step comes by itself',
+  'tour.welcome.title': '👋 Welcome to Office Playground',
+  'tour.welcome.body':
+    'A shared garden where the team meets while working remotely. A few short steps to get you started.',
+  'tour.move.title': '🚶 Walking',
+  'tour.move.body':
+    'Walk with W A S D or the arrow keys, hold Shift to run. Or left-click the ground to walk there. Hold the right mouse button and drag to turn the view.',
+  'tour.move.bodyTouch':
+    'Drag the joystick in the corner to walk, or tap the ground to walk there.',
+  'tour.use.title': '✋ Using things',
+  'tour.use.body':
+    'Walk up to a bench, lantern, tree or the dog and a prompt appears: press F (or 1/2/3). Clicking the thing works too.',
+  'tour.use.bodyTouch':
+    'Walk up to a bench, lantern, tree or the dog and a button appears: tap it. Tapping the thing works too.',
+  'tour.chat.title': '💬 Chat',
+  'tour.chat.body':
+    'Press Enter (or the Chat button) to talk to people in the same area; your words float over your head.',
+  'tour.react.title': '😊 Reactions',
+  'tour.react.body': 'Press R, then 1–6 to wave, clap, send a heart… to your colleagues.',
+  'tour.map.title': '🗺️ Map and areas',
+  'tour.map.body':
+    'Press M for the map. Walk through the gates to the Tea terrace, the Lotus lake and the Play yard.',
+  'tour.status.title': '💻 Status',
+  'tour.status.body':
+    "The Status button tells everyone whether you're working, focusing, in a meeting or on a break. Press ? any time for the shortcuts.",
   'toolbar.react': 'React',
   'help.react': 'React (wave, clap…)',
   'react.wave': 'Wave',
