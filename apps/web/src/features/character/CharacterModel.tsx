@@ -22,6 +22,8 @@ import { type EmoteKind, HAND_AT_CHEST, poseAt, REST_POSE } from './poses';
  */
 
 const HEAD_Y = 1.2;
+/** Standing still this long (s) with free hands before the exercise routine starts. */
+const STILL_BEFORE_EXERCISE = 4;
 const HEAD_R = 0.36;
 const HAIR_R = 0.375;
 
@@ -122,6 +124,14 @@ export function CharacterModel({
   const head = useRef<Group>(null);
   /** How far into the status animation (0 = walking normally, 1 = fully in it). */
   const moodBlend = useRef(0);
+  /** Seconds stood still with free hands (exercise only starts after a little while). */
+  const stillFor = useRef(0);
+  /** Where in the exercise routine this character is: not everyone in step. */
+  const routineOffset = useMemo(() => {
+    let h = 0;
+    for (const ch of JSON.stringify(character)) h = (h * 31 + ch.charCodeAt(0)) | 0;
+    return (Math.abs(h) % 360) / 10;
+  }, [character]);
   const stride = useRef({ phase: 0, amount: 0 });
   const sit = useRef(0);
   const faceMat = useRef<MeshStandardMaterial>(null);
@@ -163,9 +173,22 @@ export function CharacterModel({
     if (kneeR) kneeR.rotation.x = mix(lift(w.phase + Math.PI + 0.6), 1.45, s) + pose.kneeR;
     // Status animation: only standing still or sitting, hands free, nothing else playing.
     const still = speed < 0.15 && !action && !m?.carry && !m?.fishing;
-    moodBlend.current += ((m?.mood && still ? 1 : 0) - moodBlend.current) * Math.min(1, delta * 4);
+    stillFor.current = still ? stillFor.current + delta : 0;
+    // Working and standing: wait a few seconds before starting to exercise.
+    const settled = m?.mood !== 'working' || s > 0.5 || stillFor.current > STILL_BEFORE_EXERCISE;
+    moodBlend.current +=
+      ((m?.mood && still && settled ? 1 : 0) - moodBlend.current) * Math.min(1, delta * 4);
     const k = moodBlend.current;
-    const mood = m?.mood && k > 0.01 ? moodPose(m.mood, t, s > 0.5) : null;
+    const mood =
+      m?.mood && k > 0.01
+        ? moodPose(m.mood, m.mood === 'working' ? stillFor.current + routineOffset : t, s > 0.5)
+        : null;
+    // Exercise moves the legs and the whole body too.
+    const bodyK = mood ? k : 0;
+    if (legL && mood) legL.rotation.x += mood.legL * bodyK;
+    if (legR && mood) legR.rotation.x += mood.legR * bodyK;
+    if (kneeL && mood) kneeL.rotation.x += mood.kneeL * bodyK;
+    if (kneeR && mood) kneeR.rotation.x += mood.kneeR * bodyK;
     const shown = (on: boolean | undefined) => !!mood && !!on && k > 0.5;
 
     // A cat is cradled in both arms (elbows bent), which then do not swing.
@@ -302,9 +325,11 @@ export function CharacterModel({
     if (root.current) {
       const idle = Math.sin(t * 1.6) * 0.008;
       const bounce = Math.abs(Math.sin(w.phase)) * 0.05 * w.amount;
-      root.current.position.y = idle * (1 - w.amount) + bounce + s * 0.1 + pose.rootY;
+      const moved = mood ? moodBlend.current : 0;
+      root.current.position.y =
+        idle * (1 - w.amount) + bounce + s * 0.1 + pose.rootY + (mood?.rootY ?? 0) * moved;
       root.current.position.z = pose.rootZ;
-      root.current.rotation.x = pose.lean;
+      root.current.rotation.x = pose.lean + (mood?.lean ?? 0) * moved;
     }
     if (body.current) body.current.scale.y = 1 + Math.sin(t * 1.6) * 0.012 * (1 - w.amount);
     // Blink every few seconds.
