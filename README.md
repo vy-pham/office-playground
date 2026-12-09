@@ -115,6 +115,8 @@ Dùng **LiveKit**. Mỗi khu trong mỗi phòng của playground là một phòn
 
 Cấu hình server: `LIVEKIT_URL` (địa chỉ cho client, `wss://…`), `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET`, tuỳ chọn `LIVEKIT_ROOM_PREFIX`. Không có thì nút Voice không hiện. Khi dev: `pnpm infra:up` có sẵn LiveKit (`LIVEKIT_URL=ws://localhost:7880`, key `devkey`, secret `secret`). Production dùng LiveKit Cloud hoặc tự host.
 
+**Bot đồng nghiệp:** server thả sẵn vài bot (tên có đuôi 🤖) đi dạo và dùng đồ vật trong phòng chung cho đỡ vắng. Biến `BOTS` đặt số bot (mặc định 10, `0` là tắt, tối đa 30).
+
 Token chỉ cấp cho kênh của khu mà người đó đang đứng (server biết qua kết nối realtime; chưa kết nối thì trả 403), nên người ở khu khác không nghe được.
 
 ## App mobile (iOS / Android)
