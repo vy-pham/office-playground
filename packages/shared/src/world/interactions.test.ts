@@ -7,6 +7,7 @@ import {
   areaAt,
   COURTYARD,
   FOCUS_TABLE,
+  MEETING_TABLE,
   PLAYER_RADIUS,
   TEA_AREA,
 } from './courtyard';
@@ -20,7 +21,9 @@ import {
   FOCUS_CHAIRS,
   inReach,
   interactableById,
+  isMeetingSeat,
   LANTERNS,
+  MEETING_CHAIRS,
   NESTS,
   nearestInteractable,
   SEATS,
@@ -172,6 +175,20 @@ describe('focus table', () => {
       const pose = seatPose(chair, { x: chair.x, z: chair.z });
       // Facing the table's middle line.
       expect(Math.cos(pose.facing) * (FOCUS_TABLE.z - chair.z)).toBeGreaterThan(0);
+      expect(isFree(pose.stand, PLAYER_RADIUS, world)).toBe(true);
+    }
+  });
+});
+
+describe('meeting room', () => {
+  it('eight chairs face the table; you get up clear of it', () => {
+    const world = AREA_WORLDS.office;
+    expect(MEETING_CHAIRS).toHaveLength(8);
+    for (const chair of MEETING_CHAIRS) {
+      expect(areaAt(chair)).toBe('office');
+      expect(isMeetingSeat(chair.id)).toBe(true);
+      const pose = seatPose(chair, chair);
+      expect(Math.sin(pose.facing) * (MEETING_TABLE.x - chair.x)).toBeGreaterThan(0);
       expect(isFree(pose.stand, PLAYER_RADIUS, world)).toBe(true);
     }
   });

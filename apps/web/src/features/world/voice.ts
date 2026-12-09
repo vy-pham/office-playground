@@ -1,5 +1,11 @@
-import { type VoiceConfigResponse, type VoiceTokenResponse, voiceGain } from '@playground/shared';
 import {
+  isMeetingSeat,
+  type VoiceConfigResponse,
+  type VoiceTokenResponse,
+  voiceGain,
+} from '@playground/shared';
+import {
+  type LocalTrackPublication,
   type Participant,
   type RemoteTrack,
   type RemoteTrackPublication,
@@ -27,7 +33,11 @@ interface VoiceStore {
   state: VoiceUiState;
   /** Ids of the people talking right now (including you). */
   speaking: Record<string, true>;
-  error: 'micDenied' | 'failed' | null;
+  error: 'micDenied' | 'failed' | 'shareFailed' | null;
+  /** The screen shared in the meeting room (someone else's, or ours), if any. */
+  screen: { id: string; sid: string; video: HTMLVideoElement } | null;
+  /** We are sharing our screen. */
+  sharing: boolean;
 }
 
 export const useVoice = create<VoiceStore>(() => ({
@@ -35,6 +45,8 @@ export const useVoice = create<VoiceStore>(() => ({
   state: 'off',
   speaking: {},
   error: null,
+  screen: null,
+  sharing: false,
 }));
 
 /** How often the mix follows people walking around. */
@@ -91,6 +103,27 @@ export async function joinVoice(roomId: string, mic = true) {
     useVoice.setState({
       speaking: Object.fromEntries(speakers.map((s) => [s.identity, true as const])),
     });
+  });
+  lk.on(
+    RoomEvent.TrackSubscribed,
+    (track: RemoteTrack, pub: RemoteTrackPublication, p: Participant) => {
+      if (pub.source === Track.Source.ScreenShare) {
+        showScreen(p.identity, pub.trackSid, track.attach());
+      }
+    },
+  );
+  lk.on(RoomEvent.TrackUnsubscribed, (_track: RemoteTrack, pub: RemoteTrackPublication) => {
+    if (pub.source === Track.Source.ScreenShare) hideScreen(pub.trackSid);
+  });
+  lk.on(RoomEvent.LocalTrackPublished, (pub: LocalTrackPublication) => {
+    if (pub.source !== Track.Source.ScreenShare || !pub.track) return;
+    showScreen(lk.localParticipant.identity, pub.trackSid, pub.track.attach());
+    useVoice.setState({ sharing: true });
+  });
+  lk.on(RoomEvent.LocalTrackUnpublished, (pub: LocalTrackPublication) => {
+    if (pub.source !== Track.Source.ScreenShare) return;
+    hideScreen(pub.trackSid);
+    useVoice.setState({ sharing: false });
   });
   lk.on(RoomEvent.TrackSubscribed, (track: RemoteTrack, pub: RemoteTrackPublication) => {
     if (track.kind !== Track.Kind.Audio) return;
@@ -192,7 +225,11 @@ function cleanUp(quiet = false) {
   silentSince.clear();
   players.clear();
   document.getElementById('voice-audio')?.replaceChildren();
-  useVoice.setState(quiet ? { speaking: {} } : { state: 'off', speaking: {} });
+  useVoice.setState(
+    quiet
+      ? { speaking: {}, screen: null, sharing: false }
+      : { state: 'off', speaking: {}, screen: null, sharing: false },
+  );
   if (!quiet) setVoiceState('off');
 }
 
@@ -211,6 +248,39 @@ usePresence.subscribe((s, prev) => {
   void joinVoice(roomId, mic);
 });
 
+function showScreen(id: string, sid: string, el: HTMLMediaElement) {
+  const video = el as HTMLVideoElement;
+  video.muted = true;
+  video.playsInline = true;
+  void video.play().catch(() => undefined);
+  useVoice.setState({ screen: { id, sid, video } });
+}
+
+function hideScreen(sid: string) {
+  if (useVoice.getState().screen?.sid === sid) useVoice.setState({ screen: null });
+}
+
+/** Share our screen in the meeting room (from a click: the browser asks which screen). */
+export async function shareScreen() {
+  const lk = room;
+  if (!lk) return;
+  try {
+    await lk.localParticipant.setScreenShareEnabled(true, { audio: false });
+    useVoice.setState({ error: null });
+  } catch {
+    useVoice.setState({ error: 'shareFailed', sharing: false });
+  }
+}
+
+export async function stopSharing() {
+  await room?.localParticipant.setScreenShareEnabled(false).catch(() => undefined);
+  useVoice.setState({ sharing: false });
+}
+
+/** Both sitting at the meeting table: heard in full, whatever the distance. */
+const atMeeting = (id: string) =>
+  isMeetingSeat(player.seat) && isMeetingSeat(remotes.get(id)?.seat);
+
 /** Subscribe to who we can hear, at the right volume; drop who we can't. */
 function mix() {
   const lk = room;
@@ -218,7 +288,11 @@ function mix() {
   const now = Date.now();
   for (const p of lk.remoteParticipants.values()) {
     const where = remotes.get(p.identity);
-    const gain = where ? voiceGain(player, where) : 0;
+    const gain = atMeeting(p.identity) ? 1 : where ? voiceGain(player, where) : 0;
+    // A shared screen is watched by everyone in the area.
+    for (const pub of p.videoTrackPublications.values()) {
+      if (pub.source === Track.Source.ScreenShare && !pub.isSubscribed) pub.setSubscribed(true);
+    }
     if (gain > 0) silentSince.delete(p.identity);
     else if (!silentSince.has(p.identity)) silentSince.set(p.identity, now);
     const drop = gain === 0 && now - (silentSince.get(p.identity) ?? now) >= DROP_AFTER_MS;

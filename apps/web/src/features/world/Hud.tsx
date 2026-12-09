@@ -27,6 +27,7 @@ import { GamePanel } from './GamePanel';
 import { useWorldUi } from './input';
 import { Joystick } from './Joystick';
 import { Minimap } from './Minimap';
+import { BigScreen, ScreenBanner, useMeetingSync } from './meeting';
 import { PeoplePanel } from './PeoplePanel';
 import { reclaimPresence, setChatOpen, usePresence } from './presence';
 import { ReactionPicker, toggleReactions, useReactionHotkeys, useReactionUi } from './Reactions';
@@ -82,6 +83,7 @@ export function Hud({
   useNotesSync(room);
   useDesksSync(room);
   useFocusSync();
+  useMeetingSync();
   useEffect(() => bindSound(), []);
   useVoiceHotkey(room);
   // Where you are: the area, and which room (other than the main one).
@@ -156,7 +158,8 @@ export function Hud({
         <CatchCard />
         <FortuneCard />
         <Toast />
-        <ActionPrompt />
+        <ScreenBanner />
+        <ActionPrompt room={room} />
         {nearGate && nearGate !== 'main' && !GATE_INFO[nearGate].open && (
           <Glass className="animate-rise px-5 py-3 text-center" role="status">
             {t('world.gatePrompt', { name: t(`world.gate.${nearGate}` as MessageKey) })}
@@ -250,6 +253,7 @@ export function Hud({
           </div>
         </div>
       </div>
+      <BigScreen />
     </div>
   );
 }
@@ -363,7 +367,13 @@ function VoiceNotice() {
       className="pointer-events-auto flex animate-rise items-center gap-3 py-2 pr-2 pl-5 text-sm"
       role="status"
     >
-      {t(error === 'micDenied' ? 'voice.micDenied' : 'voice.failed')}
+      {t(
+        error === 'micDenied'
+          ? 'voice.micDenied'
+          : error === 'shareFailed'
+            ? 'voice.shareFailed'
+            : 'voice.failed',
+      )}
       <Button
         variant="dark"
         className="h-9 px-4"

@@ -6,6 +6,8 @@ import {
   DESK_CHAIR_OFFSET,
   FOCUS_CHAIR_X,
   FOCUS_CHAIR_Z,
+  MEETING_CHAIR_X,
+  MEETING_CHAIR_Z,
   type Prop,
 } from './courtyard';
 
@@ -223,6 +225,29 @@ export const FOCUS_CHAIRS: SeatSpot[] = COURTYARD_PROPS.flatMap((p) =>
     fixed: true,
   }));
 
+/** The chairs at the meeting table (`mchair:<n>`): west side first, facing the table. */
+export const MEETING_CHAIRS: SeatSpot[] = COURTYARD_PROPS.flatMap((p) =>
+  p.kind === 'meetingtable' ? [p] : [],
+)
+  .flatMap((t) =>
+    [-1, 1].flatMap((side) =>
+      MEETING_CHAIR_Z.map((dz) => ({ x: t.x + side * MEETING_CHAIR_X, z: t.z + dz, side })),
+    ),
+  )
+  .map((c, i) => ({
+    id: `mchair:${i}`,
+    kind: 'seat' as const,
+    x: c.x,
+    z: c.z,
+    r: 0,
+    bench: -1,
+    normal: { x: -c.side, z: 0 },
+    fixed: true,
+  }));
+
+/** Is this seat at the meeting table? */
+export const isMeetingSeat = (seat: string | null | undefined) => !!seat?.startsWith('mchair:');
+
 /** The desk a chair belongs to (`chair:3` → `desk:3`), or null for other seats. */
 export const deskOfSeat = (seat: string | null | undefined) =>
   seat?.startsWith('chair:') ? `desk:${seat.slice(6)}` : null;
@@ -336,6 +361,7 @@ export const STATIC_THINGS: readonly Interactable[] = [
   ...SEATS,
   ...DESK_CHAIRS,
   ...FOCUS_CHAIRS,
+  ...MEETING_CHAIRS,
   ...LANTERNS,
   ...TREES,
   ...NESTS,

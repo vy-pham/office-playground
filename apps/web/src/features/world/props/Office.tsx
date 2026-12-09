@@ -1,6 +1,15 @@
-import { DESK_CHAIRS, type DeskDecor, FOCUS_CHAIRS, type Prop } from '@playground/shared';
+import {
+  DESK_CHAIRS,
+  type DeskDecor,
+  FOCUS_CHAIRS,
+  MEETING_CHAIRS,
+  type Prop,
+} from '@playground/shared';
+import { useEffect, useMemo } from 'react';
+import { SRGBColorSpace, VideoTexture } from 'three';
 import { useDesks } from '../desks';
 import { usePresence } from '../presence';
+import { useVoice } from '../voice';
 import { WORLD } from './palette';
 import { Flat } from './Scenery';
 
@@ -363,5 +372,84 @@ export function FocusTable({ x, z }: PropOf<'focustable'>) {
         </group>
       ))}
     </group>
+  );
+}
+
+/** The meeting table: long side along z, four chairs down each side facing it. */
+export function MeetingTable({ x, z }: PropOf<'meetingtable'>) {
+  return (
+    <group position={[x, 0, z]}>
+      <mesh position={[0, TOP - 0.03, 0]} castShadow receiveShadow>
+        <boxGeometry args={[1.2, 0.06, 3.4]} />
+        <Flat color="#efe8da" />
+      </mesh>
+      {[-1.2, 1.2].map((dz) => (
+        <mesh key={dz} position={[0, (TOP - 0.06) / 2, dz]} castShadow>
+          <boxGeometry args={[0.7, TOP - 0.06, 0.1]} />
+          <Flat color={OFFICE.deskLeg} />
+        </mesh>
+      ))}
+      {/* A speakerphone in the middle */}
+      <mesh position={[0, TOP + 0.02, 0]}>
+        <cylinderGeometry args={[0.12, 0.14, 0.04, 3]} />
+        <Flat color="#2a2622" />
+      </mesh>
+      {MEETING_CHAIRS.map((c) => (
+        <group
+          key={c.id}
+          position={[c.x - x, 0, c.z - z]}
+          // The chair's back away from the table.
+          rotation={[0, c.x < x ? -Math.PI / 2 : Math.PI / 2, 0]}
+          userData={{ interactable: c.id }}
+        >
+          <Chair z={0} />
+        </group>
+      ))}
+    </group>
+  );
+}
+
+/** The meeting room's wall screen: dark, or the screen someone is sharing. */
+export function WallScreen({ x, z, w }: PropOf<'screen'>) {
+  const shared = useVoice((s) => s.screen);
+  const h = (w * 9) / 16;
+  const texture = useMemo(() => {
+    if (!shared) return null;
+    const tex = new VideoTexture(shared.video);
+    tex.colorSpace = SRGBColorSpace;
+    return tex;
+  }, [shared]);
+  useEffect(() => () => texture?.dispose(), [texture]);
+  return (
+    <group position={[x, 0, z]}>
+      {[-w / 2 + 0.15, w / 2 - 0.15].map((dx) => (
+        <mesh key={dx} position={[dx, 0.5, -0.05]} castShadow>
+          <boxGeometry args={[0.08, 1, 0.08]} />
+          <Flat color="#2a2622" />
+        </mesh>
+      ))}
+      <mesh position={[0, 0.95 + h / 2, -0.06]} castShadow>
+        <boxGeometry args={[w + 0.1, h + 0.1, 0.08]} />
+        <Flat color="#1d2226" />
+      </mesh>
+      <mesh position={[0, 0.95 + h / 2, -0.015]}>
+        <planeGeometry args={[w, h]} />
+        {texture ? (
+          <meshBasicMaterial map={texture} toneMapped={false} />
+        ) : (
+          <meshStandardMaterial color={OFFICE.screen} emissive="#24323d" emissiveIntensity={0.4} />
+        )}
+      </mesh>
+    </group>
+  );
+}
+
+/** A soft carpet under the meeting room. */
+export function Carpet({ minX, maxX, minZ, maxZ }: PropOf<'carpet'>) {
+  return (
+    <mesh position={[(minX + maxX) / 2, 0.02, (minZ + maxZ) / 2]} receiveShadow>
+      <boxGeometry args={[maxX - minX, 0.04, maxZ - minZ]} />
+      <Flat color="#8fa3a8" />
+    </mesh>
   );
 }
