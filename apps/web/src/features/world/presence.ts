@@ -7,6 +7,7 @@ import {
   type AreaId,
   type CatchView,
   CHAT_HISTORY,
+  type ChatChannel,
   type ChatMessage,
   CLOSE_CODES,
   type CupView,
@@ -69,6 +70,10 @@ interface PresenceState {
   /** Chat messages that arrived while the chat panel was closed. */
   unread: number;
   chatOpen: boolean;
+  /** Where our next line goes: this area, or the whole room. */
+  chatChannel: ChatChannel;
+  /** See (and get notified about) room-wide lines; off keeps the chat to this area. */
+  showRoomChat: boolean;
   /** Last send was refused for going too fast. */
   slowDown: boolean;
   /** Apples on the ground (for rendering; positions do not change). */
@@ -159,6 +164,15 @@ export interface AnimalTarget {
   link: string;
 }
 
+const CHANNEL_KEY = 'playground.chatChannel';
+const ROOM_CHAT_KEY = 'playground.roomChat';
+const stored = (key: string) =>
+  typeof localStorage === 'undefined' ? null : localStorage.getItem(key);
+
+/** Chat lines to show: room-wide ones only while they are switched on. */
+export const visibleChat = (s: { chat: ChatMessage[]; showRoomChat: boolean }) =>
+  s.showRoomChat ? s.chat : s.chat.filter((m) => m.channel !== 'room');
+
 export const usePresence = create<PresenceState>(() => ({
   status: 'offline',
   selfId: null,
@@ -169,6 +183,8 @@ export const usePresence = create<PresenceState>(() => ({
   bubbles: {},
   unread: 0,
   chatOpen: false,
+  chatChannel: stored(CHANNEL_KEY) === 'room' ? 'room' : 'area',
+  showRoomChat: stored(ROOM_CHAT_KEY) !== '0',
   slowDown: false,
   apples: [],
   toast: null,
@@ -590,11 +606,13 @@ function handle(msg: ServerMessage) {
       const m = msg.message;
       // Focusing: messages still arrive, but no unread badge nags you.
       const focusing = useSession.getState().user?.status.kind === 'focus';
+      const hidden = m.channel === 'room' && !usePresence.getState().showRoomChat;
       usePresence.setState((s) => ({
         chat: [...s.chat.slice(-(CHAT_HISTORY - 1)), m],
-        unread: s.chatOpen || m.from === s.selfId || focusing ? s.unread : s.unread + 1,
+        unread: s.chatOpen || m.from === s.selfId || focusing || hidden ? s.unread : s.unread + 1,
       }));
-      showBubble(m);
+      // Room-wide lines from other areas have nobody here to float over.
+      if (!hidden && m.area === usePresence.getState().area) showBubble(m);
       return;
     }
     case 'error': {
@@ -615,7 +633,7 @@ function handle(msg: ServerMessage) {
 }
 
 /** A bubble stays long enough to read: 4 s plus a little per character, at most 10 s. */
-function showBubble(m: ChatMessage) {
+function showBubble(m: Pick<ChatMessage, 'id' | 'from' | 'name' | 'text' | 'at'>) {
   usePresence.setState((s) => ({
     bubbles: { ...s.bubbles, [m.from]: { id: m.id, text: m.text } },
   }));
@@ -638,8 +656,22 @@ export function say(text: string): boolean {
   const clean = text.trim();
   if (!clean || socket?.readyState !== WebSocket.OPEN || usePresence.getState().status !== 'online')
     return false;
-  socket.send(JSON.stringify({ t: 'say', text: clean }));
+  const { chatChannel, showRoomChat } = usePresence.getState();
+  const channel = showRoomChat ? chatChannel : 'area';
+  socket.send(JSON.stringify({ t: 'say', text: clean, channel }));
   return true;
+}
+
+/** Pick where the next lines go. */
+export function setChatChannel(channel: ChatChannel) {
+  localStorage.setItem(CHANNEL_KEY, channel);
+  usePresence.setState({ chatChannel: channel });
+}
+
+/** Show or hide room-wide chat (hidden: only this area's lines, and say them here). */
+export function setShowRoomChat(show: boolean) {
+  localStorage.setItem(ROOM_CHAT_KEY, show ? '1' : '0');
+  usePresence.setState({ showRoomChat: show });
 }
 
 let toastTimer: ReturnType<typeof setTimeout> | undefined;

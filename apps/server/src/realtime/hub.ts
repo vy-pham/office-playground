@@ -3,6 +3,7 @@ import {
   AREA_IDS,
   type AreaId,
   areaAt,
+  CHAT_HISTORY,
   type ChatMessage,
   CLOSE_CODES,
   type ClientMessage,
@@ -18,7 +19,7 @@ import {
 import { type RawData, type WebSocket, WebSocketServer } from 'ws';
 import type { TokenService } from '../modules/auth/token.service';
 import type { FishStore } from './fishing';
-import { type Client, Room } from './room';
+import { type Client, Room, type RoomChannel } from './room';
 
 /** Seconds to send `hello` after connecting. */
 const HELLO_TIMEOUT_MS = 5_000;
@@ -57,6 +58,8 @@ export class RealtimeHub {
   private readonly clients = new Map<string, Client>();
   /** By `roomId/area`. */
   private readonly rooms = new Map<string, Room>();
+  /** Room-wide chat, shared by the areas of each room. */
+  private readonly lobbies = new Map<string, RoomChannel>();
   /** The area each person was last in, per room (so a reload comes back there). */
   private readonly lastArea = new Map<string, { area: AreaId; at: number }>();
   private wss: WebSocketServer | null = null;
@@ -104,10 +107,30 @@ export class RealtimeHub {
         this.deps.random,
         this.deps.fishing,
         onChat && ((message) => onChat(id, message)),
+        this.lobby(id),
       );
       this.rooms.set(key, room);
     }
     return room;
+  }
+
+  /** The room-wide chat channel of a room: heard in all of its areas. */
+  private lobby(id: string): RoomChannel {
+    let lobby = this.lobbies.get(id);
+    if (!lobby) {
+      const history: ChatMessage[] = [];
+      lobby = {
+        history,
+        post: (message) => {
+          history.push(message);
+          if (history.length > CHAT_HISTORY) history.splice(0, history.length - CHAT_HISTORY);
+          for (const room of this.areasOf(id)) room.deliver(message);
+          this.deps.onChat?.(id, message);
+        },
+      };
+      this.lobbies.set(id, lobby);
+    }
+    return lobby;
   }
 
   /** The areas of a room that exist so far. */
@@ -147,6 +170,7 @@ export class RealtimeHub {
       for (const c of room.clients.values()) c.ws.close(CLOSE_CODES.roomGone, 'room deleted');
       this.rooms.delete(`${roomId}/${room.area}`);
     }
+    this.lobbies.delete(roomId);
   }
 
   /** The profile or look changed (REST API): show it to everyone in their room. */

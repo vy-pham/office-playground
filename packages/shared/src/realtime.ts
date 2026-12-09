@@ -65,7 +65,12 @@ export const ClientMessageSchema = z.discriminatedUnion('t', [
     tz: z.string().max(64).optional(),
   }),
   PoseSchema.extend({ t: z.literal('move'), speed: z.number().min(0).max(50) }),
-  z.object({ t: z.literal('say'), text: z.string().trim().min(1).max(CHAT_MAX_LENGTH) }),
+  z.object({
+    t: z.literal('say'),
+    text: z.string().trim().min(1).max(CHAT_MAX_LENGTH),
+    /** Only this area (default), or everyone in the room whatever area they are in. */
+    channel: z.enum(['area', 'room']).optional(),
+  }),
   /** Use something: sit on a seat, toggle a lantern, hug/kick a tree, pick up an apple. */
   z.object({
     t: z.literal('act'),
@@ -109,6 +114,9 @@ export interface PlayerView {
   voice: VoiceState;
 }
 
+/** Who hears a chat line: the people in the speaker's area, or the whole room. */
+export type ChatChannel = 'area' | 'room';
+
 export interface ChatMessage {
   id: string;
   from: string;
@@ -116,6 +124,9 @@ export interface ChatMessage {
   text: string;
   /** Epoch ms. */
   at: number;
+  channel: ChatChannel;
+  /** Where it was said. */
+  area: AreaId;
 }
 
 /** [id, x, z, facing, speed] — compact, sent ten times a second. */

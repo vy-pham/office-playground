@@ -8,6 +8,7 @@ import {
   BAG_SIZE,
   type CatchView,
   CHAT_HISTORY,
+  type ChatChannel,
   type ChatMessage,
   type ClientMessage,
   type CollisionWorld,
@@ -105,6 +106,12 @@ const normaliseAngle = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
  * it, its chat and its things. All in memory. The hub owns connections, decides who may
  * enter and moves people between areas; a room only plays the game.
  */
+/** Chat heard in every area of a room. The hub keeps one per room. */
+export interface RoomChannel {
+  readonly history: ChatMessage[];
+  post(message: ChatMessage): void;
+}
+
 export class Room {
   readonly clients = new Map<string, Client>();
   private readonly lastSeen = new Map<string, Pose & { at: number }>();
@@ -126,6 +133,8 @@ export class Room {
     private readonly fish?: FishStore,
     /** Told about every chat line (for push notifications to people who are away). */
     private readonly onChat?: (message: ChatMessage) => void,
+    /** The room-wide channel, shared by all areas of the room. */
+    private readonly lobby?: RoomChannel,
   ) {
     this.world = AREA_WORLDS[area];
     this.angling = new Angling(now, random);
@@ -172,7 +181,7 @@ export class Room {
       area: this.area,
       you: client.view,
       players: this.online.filter((p) => p.id !== id),
-      chat: this.chat,
+      chat: this.chatHistory(),
       world: {
         ...this.things.state(),
         animals: this.animals.all(),
@@ -249,7 +258,7 @@ export class Room {
       case 'move':
         return this.onMove(client, msg, now);
       case 'say':
-        return this.onSay(client, msg.text, now);
+        return this.onSay(client, msg.text, msg.channel ?? 'area', now);
       case 'act':
         return this.onAct(client, msg.id, msg.action, now);
       case 'stand':
@@ -680,7 +689,18 @@ export class Room {
     }
   }
 
-  private onSay(client: Client, text: string, now: number) {
+  /** This area's lines and the room-wide ones, oldest first. */
+  private chatHistory(): ChatMessage[] {
+    if (!this.lobby) return this.chat;
+    return [...this.chat, ...this.lobby.history].sort((a, b) => a.at - b.at).slice(-CHAT_HISTORY);
+  }
+
+  /** A room-wide line, said here or in another area. */
+  deliver(message: ChatMessage) {
+    this.broadcast({ t: 'chat', message });
+  }
+
+  private onSay(client: Client, text: string, channel: ChatChannel, now: number) {
     client.chatTimes = client.chatTimes.filter((t) => now - t < CHAT_WINDOW_MS);
     if (client.chatTimes.length >= CHAT_BURST) {
       this.send(client, { t: 'error', code: 'RATE_LIMITED' });
@@ -693,7 +713,13 @@ export class Room {
       name: client.view.name,
       text: text.replace(/\s+/g, ' '),
       at: now,
+      channel: this.lobby ? channel : 'area',
+      area: this.area,
     };
+    if (message.channel === 'room' && this.lobby) {
+      this.lobby.post(message);
+      return;
+    }
     this.chat.push(message);
     if (this.chat.length > CHAT_HISTORY) this.chat.splice(0, this.chat.length - CHAT_HISTORY);
     this.broadcast({ t: 'chat', message });

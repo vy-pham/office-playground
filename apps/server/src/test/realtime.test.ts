@@ -575,6 +575,27 @@ describe('areas', () => {
     expect(b.has('join')).toBe(false);
   });
 
+  it('room-wide chat reaches every area and is in the history of each', async () => {
+    const a = await connect(ana);
+    await a.next('welcome');
+    const b = await connect(binh, at(inTea));
+    await b.next('welcome');
+    a.send({ t: 'say', text: 'cả phòng ơi', channel: 'room' });
+    const heard = (await b.next('chat')).message;
+    expect(heard).toMatchObject({ text: 'cả phòng ơi', channel: 'room', area: 'courtyard' });
+    expect((await a.next('chat')).message.channel).toBe('room');
+    // Area chat stays in its area.
+    b.send({ t: 'say', text: 'chỉ hiên trà' });
+    expect((await b.next('chat')).message).toMatchObject({ channel: 'area', area: 'tea' });
+    await pause(300);
+    expect(a.has('chat')).toBe(false);
+    // Someone arriving at the lake later still sees the room-wide line, not the tea one.
+    const c = await connect(await named('chi@example.com', 'Chi'), at({ x: -26, z: -1 }));
+    const welcome = await c.next('welcome');
+    expect(welcome.area).toBe('lake');
+    expect(welcome.chat.map((m) => m.text)).toEqual(['cả phòng ơi']);
+  });
+
   it('walking through a gate moves you to the next area, in front of everyone there', async () => {
     const a = await connect(ana, at(inTeaGate));
     await a.next('welcome');
