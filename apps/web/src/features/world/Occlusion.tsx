@@ -1,3 +1,4 @@
+import type { AreaId } from '@playground/shared';
 import { useFrame, useThree } from '@react-three/fiber';
 import { useEffect, useRef } from 'react';
 import { type Material, type Mesh, type Object3D, Raycaster, Vector3 } from 'three';
@@ -10,7 +11,7 @@ const SPEED = 8;
  * Fades scenery that stands between the camera and the player, so trees and roofs never
  * hide your character. Scenery opts in with `userData.fadeable = true` on its root group.
  */
-export function Occlusion() {
+export function Occlusion({ area }: { area: AreaId }) {
   const { scene, camera } = useThree();
   const roots = useRef<Object3D[]>([]);
   const opacity = useRef(new Map<Object3D, number>());
@@ -18,16 +19,26 @@ export function Occlusion() {
   const target = useRef(new Vector3());
   const dir = useRef(new Vector3());
 
-  useEffect(() => {
+  const sinceScan = useRef(0);
+  const scan = () => {
     const found: Object3D[] = [];
     scene.traverse((o) => {
       if (o.userData.fadeable) found.push(o);
     });
     roots.current = found;
-  }, [scene]);
+    sinceScan.current = 0;
+    for (const o of opacity.current.keys()) if (!found.includes(o)) opacity.current.delete(o);
+  };
+
+  // Each area mounts its own scenery, so look again whenever the area changes.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: area is the trigger.
+  useEffect(scan, [scene, area]);
 
   useFrame((_, rawDelta) => {
     const dt = Math.min(rawDelta, 0.1);
+    // Scenery can also mount a little later (lazy models), so rescan now and then.
+    sinceScan.current += dt;
+    if (sinceScan.current > 2) scan();
     const hit = new Set<Object3D>();
     // Two rays (chest and head) so a canopy covering only the head still fades.
     for (const height of [0.8, 1.6]) {

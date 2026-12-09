@@ -8,7 +8,20 @@ import type { Bounds, CollisionWorld, Obstacle, Vec2 } from './collision';
  * same list, so scenery and walls cannot drift apart.
  */
 
-export type GateId = 'tea' | 'study' | 'lotus' | 'main';
+/**
+ * `back` is the way out of the tea clearing and the lake shore, back to the courtyard.
+ * Gate ids are unique within an area, not across the garden.
+ */
+export type GateId = 'tea' | 'study' | 'lotus' | 'main' | 'back';
+
+/**
+ * The garden is three separate areas: the courtyard, the tea clearing and the lake shore.
+ * Each one is its own map and its own realtime space (people, chat, voice, animals); going
+ * through a gate takes you to the next area. They share one coordinate frame so that
+ * everything keeps its place (and its id), but you never see or reach across.
+ */
+export const AREA_IDS = ['courtyard', 'tea', 'lake'] as const;
+export type AreaId = (typeof AREA_IDS)[number];
 
 export type Prop =
   | { kind: 'tree'; x: number; z: number; variant: number; scale: number }
@@ -56,6 +69,13 @@ export type Prop =
   /** An incense altar with a cylinder of fortune sticks (xin quẻ). */
   | { kind: 'altar'; x: number; z: number }
   | { kind: 'pond'; x: number; z: number; w: number; d: number }
+  /**
+   * A planted aquarium on a low cabinet; `facing` is the way its front glass looks
+   * (0 = +z), `w` its length and `variant` which fish live in it.
+   */
+  | { kind: 'aquarium'; x: number; z: number; facing: number; w: number; variant: number }
+  /** A basket of bread for the ducks. */
+  | { kind: 'breadbag'; x: number; z: number }
   | { kind: 'wall'; minX: number; maxX: number; z: number };
 
 /** A walkable strip of paving, from `a` to `b`. Visual only. */
@@ -77,18 +97,28 @@ export const TEA_AREA: Bounds = { minX: -20, maxX: -3, minZ: -33, maxZ: -21.5 };
 /** The shore of the lotus lake, west of the yard. */
 export const LAKE_AREA: Bounds = { minX: -38, maxX: -21.5, minZ: -12, maxZ: 10 };
 
-/**
- * Everything walkable lies inside this rectangle: the yard, the tea clearing north of it and
- * the lake west of it.
- * The rest of the rectangle is forest, closed off by the invisible `BARRIERS` below.
- */
-const BOUNDS: Bounds = {
+export const AREA_BOUNDS: Record<AreaId, Bounds> = {
+  courtyard: YARD,
+  tea: TEA_AREA,
+  lake: LAKE_AREA,
+};
+
+/** The area a point lies in (null outside all of them). */
+export function areaAt(p: Vec2): AreaId | null {
+  for (const id of AREA_IDS) {
+    const b = AREA_BOUNDS[id];
+    if (p.x >= b.minX && p.x <= b.maxX && p.z >= b.minZ && p.z <= b.maxZ) return id;
+  }
+  return null;
+}
+
+/** Around all three areas (for the map of the whole garden). */
+export const GARDEN_BOUNDS: Bounds = {
   minX: LAKE_AREA.minX,
   maxX: YARD.maxX,
   minZ: TEA_AREA.minZ,
   maxZ: YARD.maxZ,
 };
-export const COURTYARD_BOUNDS = BOUNDS;
 
 type GateProp = Extract<Prop, { kind: 'gate' }>;
 
@@ -101,48 +131,6 @@ const GATES: GateProp[] = [
 
 const TEA_GATE = GATES.find((g) => g.id === 'tea') as GateProp;
 const LOTUS_GATE = GATES.find((g) => g.id === 'lotus') as GateProp;
-
-/**
- * North of the yard is forest except for a path through the tea gate into the clearing.
- * These boxes (not drawn: trees stand there) keep people in the open.
- */
-const BARRIERS: Obstacle[] = [
-  // Either side of the tea gate, between the yard and the clearing.
-  {
-    kind: 'box',
-    minX: -40,
-    maxX: TEA_GATE.x - TEA_GATE.width / 2,
-    minZ: TEA_AREA.maxZ,
-    maxZ: YARD.minZ,
-  },
-  {
-    kind: 'box',
-    minX: TEA_GATE.x + TEA_GATE.width / 2,
-    maxX: 40,
-    minZ: TEA_AREA.maxZ,
-    maxZ: YARD.minZ,
-  },
-  // East of the clearing.
-  { kind: 'box', minX: TEA_AREA.maxX, maxX: 40, minZ: -60, maxZ: TEA_AREA.maxZ },
-  // West of the yard: forest north and south of the lake shore…
-  { kind: 'box', minX: -60, maxX: YARD.minX, minZ: -60, maxZ: LAKE_AREA.minZ },
-  { kind: 'box', minX: -60, maxX: YARD.minX, minZ: LAKE_AREA.maxZ, maxZ: 60 },
-  // …and between the yard and the shore, except through the lotus gate.
-  {
-    kind: 'box',
-    minX: LAKE_AREA.maxX,
-    maxX: YARD.minX,
-    minZ: LAKE_AREA.minZ,
-    maxZ: LOTUS_GATE.z - LOTUS_GATE.width / 2,
-  },
-  {
-    kind: 'box',
-    minX: LAKE_AREA.maxX,
-    maxX: YARD.minX,
-    minZ: LOTUS_GATE.z + LOTUS_GATE.width / 2,
-    maxZ: LAKE_AREA.maxZ,
-  },
-];
 
 /** The lake, its pier, the fishing spots and the anglers' board. */
 export const LAKE = { x: -30, z: -1, w: 12, d: 16, pier: { z: -1, length: 5, width: 1.8 } };
@@ -164,6 +152,8 @@ const LAKE_PROPS: Prop[] = [
   { kind: 'reeds', x: -30, z: 6.6 },
   { kind: 'tree', x: -37, z: -10.8, variant: 0, scale: 1.1 },
   { kind: 'tree', x: -36.8, z: 8.9, variant: 1, scale: 1 },
+  { kind: 'gate', id: 'back', x: LAKE_AREA.maxX + 0.3, z: LOTUS_GATE.z, rot: 90, width: 3.2 },
+  { kind: 'breadbag', x: -23, z: 3.3 },
 ];
 
 /** The tea house and what is in it. Counters stand against the back screen. */
@@ -182,6 +172,11 @@ const TEA_PROPS: Prop[] = [
   { kind: 'bamboo', x: -5, z: -23.6 },
   { kind: 'bamboo', x: -4.8, z: -31.6 },
   { kind: 'bamboo', x: -18.9, z: -27.4 },
+  { kind: 'gate', id: 'back', x: TEA_GATE.x, z: TEA_AREA.maxZ + 0.3, rot: 0, width: 3.2 },
+  // Two long tanks either side of the tea house, and a small one by the way in.
+  { kind: 'aquarium', x: -17.7, z: -28.4, facing: Math.PI / 2, w: 1.8, variant: 0 },
+  { kind: 'aquarium', x: -6.3, z: -28.4, facing: -Math.PI / 2, w: 1.8, variant: 1 },
+  { kind: 'aquarium', x: -16.8, z: -23.7, facing: 0, w: 1.1, variant: 2 },
 ];
 
 const FIXTURES: Prop[] = [
@@ -221,11 +216,9 @@ function mulberry32(seed: number) {
   };
 }
 
-function makeTrees(): Prop[] {
-  const random = mulberry32(20261203);
-  const trees: Prop[] = [];
-  // Inside the walls: a few trees to soften the corners.
-  const inner: Array<[number, number]> = [
+/** Inside the walls: a few trees to soften the corners (the ones you can hug and kick). */
+function innerTrees(random: () => number): Prop[] {
+  const spots: Array<[number, number]> = [
     [-15, 11],
     [15, 11],
     [-16.5, -7],
@@ -237,48 +230,89 @@ function makeTrees(): Prop[] {
     [-6.5, -16.5],
     [6.5, -16.5],
   ];
-  for (const [x, z] of inner) {
-    trees.push({
-      kind: 'tree',
-      x,
-      z,
-      variant: Math.floor(random() * 4),
-      scale: 0.9 + random() * 0.4,
-    });
-  }
-  // A ring of forest outside the walkable area, with gaps in front of the gates and a
-  // clearing for the tea house.
-  const gaps = GATES.map((g) => ({ x: g.x, z: g.z }));
-  const m = 1.2;
-  const inClearing = (x: number, z: number) =>
-    (x > TEA_AREA.minX - m && x < TEA_AREA.maxX + m && z > TEA_AREA.minZ - m && z < YARD.minZ) ||
-    (x > LAKE_AREA.minX - m && x < YARD.minX && z > LAKE_AREA.minZ - m && z < LAKE_AREA.maxZ + m);
-  for (let i = 0; i < 300; i++) {
-    const x = -48 + random() * 82;
-    const z = -44 + random() * 72;
-    const outside = x < YARD.minX - 1.5 || x > YARD.maxX + 1.5 || z < YARD.minZ - 1.5;
-    if (!outside || z > 18 || inClearing(x, z)) continue;
-    if (gaps.some((g) => Math.hypot(g.x - x, g.z - z) < 4.5)) continue;
-    if (trees.some((t) => t.kind === 'tree' && Math.hypot(t.x - x, t.z - z) < 2.6)) continue;
-    trees.push({
-      kind: 'tree',
-      x,
-      z,
-      variant: Math.floor(random() * 4),
-      scale: 0.9 + random() * 0.7,
-    });
-  }
-  return trees;
+  return spots.map(([x, z]) => ({
+    kind: 'tree' as const,
+    x,
+    z,
+    variant: Math.floor(random() * 4),
+    scale: 0.9 + random() * 0.4,
+  }));
 }
 
+const INNER_TREES = innerTrees(mulberry32(20261203));
+
+/** What stands in each area (gates, furniture, the trees inside the walls). */
+export const AREA_PROPS: Record<AreaId, readonly Prop[]> = {
+  courtyard: [...GATES, ...FIXTURES, ...INNER_TREES],
+  tea: TEA_PROPS,
+  lake: LAKE_PROPS,
+};
+
+/**
+ * Every prop of the whole garden. Ids of things (seats, lanterns, trees…) are positions in
+ * this list, so the order is fixed: new props go at the end of their area's list.
+ */
 export const COURTYARD_PROPS: readonly Prop[] = [
   ...GATES,
   ...FIXTURES,
   ...TEA_PROPS,
   ...LAKE_PROPS,
-  ...makeTrees(),
+  ...INNER_TREES,
 ];
 
+/**
+ * A band of forest around an area, with gaps in front of its gates. Scenery only: these
+ * trees cannot be used, and each area grows its own.
+ */
+function forest(area: AreaId, seed: number, attempts: number): Prop[] {
+  const random = mulberry32(seed);
+  const b = AREA_BOUNDS[area];
+  const band = 13;
+  const pad = 1.5;
+  const props = AREA_PROPS[area];
+  const gaps = props.flatMap((p) => (p.kind === 'gate' ? [p] : []));
+  const trees: Array<{ x: number; z: number }> = props.flatMap((p) =>
+    p.kind === 'tree' ? [p] : [],
+  );
+  const out: Prop[] = [];
+  for (let i = 0; i < attempts; i++) {
+    const x = b.minX - band + random() * (b.maxX - b.minX + 2 * band);
+    const z = b.minZ - band + random() * (b.maxZ - b.minZ + 2 * band);
+    const variant = Math.floor(random() * 4);
+    const scale = 0.9 + random() * 0.7;
+    const outside = x < b.minX - pad || x > b.maxX + pad || z < b.minZ - pad || z > b.maxZ + pad;
+    if (!outside) continue;
+    // Open fields beyond the courtyard's south wall.
+    if (area === 'courtyard' && z > b.maxZ - 1) continue;
+    if (gaps.some((g) => Math.hypot(g.x - x, g.z - z) < 4.5)) continue;
+    if (trees.some((t) => Math.hypot(t.x - x, t.z - z) < 2.6)) continue;
+    trees.push({ x, z });
+    out.push({ kind: 'tree', x, z, variant, scale });
+  }
+  return out;
+}
+
+/** The forest around each area (drawn, not walked into: the area's bounds stop you). */
+export const AREA_SCENERY: Record<AreaId, readonly Prop[]> = {
+  courtyard: forest('courtyard', 20261203, 280),
+  tea: forest('tea', 20261210, 170),
+  lake: forest('lake', 20261211, 190),
+};
+
+/** Paving in each area, running on out through its gates into the forest. */
+export const AREA_PATHS: Record<AreaId, readonly Path[]> = {
+  courtyard: [
+    { a: { x: 0, z: 19.5 }, b: { x: 0, z: 2 }, width: 3 },
+    { a: { x: -9.5, z: -2 }, b: { x: -24, z: -1 }, width: 2.4 },
+    { a: { x: -9, z: -11 }, b: { x: -12, z: -19.5 }, width: 2.4 },
+    { a: { x: 9, z: -11 }, b: { x: 12, z: -19.5 }, width: 2.4 },
+    { a: { x: TEA_GATE.x, z: -19.5 }, b: { x: TEA_GATE.x, z: -24 }, width: 2.4 },
+  ],
+  tea: [{ a: { x: TEA_GATE.x, z: -17 }, b: { x: TEA_GATE.x, z: -25.2 }, width: 2.4 }],
+  lake: [{ a: { x: -17, z: LAKE.pier.z }, b: { x: -24, z: LAKE.pier.z }, width: 2.4 }],
+};
+
+/** All paths, for the map of the whole garden. */
 export const COURTYARD_PATHS: readonly Path[] = [
   { a: { x: 0, z: 19.5 }, b: { x: 0, z: 2 }, width: 3 },
   { a: { x: -9.5, z: -2 }, b: { x: -20.5, z: -1 }, width: 2.4 },
@@ -300,6 +334,7 @@ export const GATE_INFO: Record<GateId, { open: boolean }> = {
   study: { open: false },
   lotus: { open: true },
   main: { open: false },
+  back: { open: true },
 };
 
 function footprint(p: Prop): Obstacle[] {
@@ -313,7 +348,14 @@ function footprint(p: Prop): Obstacle[] {
     case 'nest':
       return [{ kind: 'circle', x: p.x, z: p.z, r: 0.3 }];
     case 'fishfood':
+    case 'breadbag':
       return [{ kind: 'circle', x: p.x, z: p.z, r: 0.25 }];
+    case 'aquarium': {
+      // The cabinet, long side across the way it faces.
+      const sideways = Math.abs(Math.sin(p.facing)) > 0.5;
+      const [hw, hd] = sideways ? [0.3, p.w / 2] : [p.w / 2, 0.3];
+      return [{ kind: 'box', minX: p.x - hw, maxX: p.x + hw, minZ: p.z - hd, maxZ: p.z + hd }];
+    }
     case 'bamboo':
       return [{ kind: 'circle', x: p.x, z: p.z, r: 0.55 }];
     case 'teahouse': {
@@ -392,18 +434,98 @@ function footprint(p: Prop): Obstacle[] {
 /** What the props take up on the ground (for the minimap). */
 export const PROP_OBSTACLES: Obstacle[] = COURTYARD_PROPS.flatMap(footprint);
 
-export const COURTYARD: CollisionWorld = {
-  bounds: BOUNDS,
-  obstacles: [...COURTYARD_PROPS.flatMap(footprint), ...BARRIERS],
+/** Each area's walls and furniture: you stay inside its bounds. */
+export const AREA_WORLDS: Record<AreaId, CollisionWorld> = {
+  courtyard: { bounds: YARD, obstacles: AREA_PROPS.courtyard.flatMap(footprint) },
+  tea: { bounds: TEA_AREA, obstacles: AREA_PROPS.tea.flatMap(footprint) },
+  lake: { bounds: LAKE_AREA, obstacles: AREA_PROPS.lake.flatMap(footprint) },
 };
 
-/** The gate within `range` metres of `p`, if any. */
-export function nearbyGate(p: Vec2, range = 3): GateId | null {
+/** The main courtyard's collision world. */
+export const COURTYARD: CollisionWorld = AREA_WORLDS.courtyard;
+
+/** The gate of `area` within `range` metres of `p`, if any. */
+export function nearbyGate(p: Vec2, range = 3, area: AreaId = 'courtyard'): GateId | null {
   let best: { id: GateId; d: number } | null = null;
-  for (const prop of COURTYARD_PROPS) {
+  for (const prop of AREA_PROPS[area]) {
     if (prop.kind !== 'gate') continue;
     const d = Math.hypot(prop.x - p.x, prop.z - p.z);
     if (d <= range && (!best || d < best.d)) best = { id: prop.id, d };
   }
   return best?.id ?? null;
 }
+
+// ── Going from one area to another ────────────────────────────────────────────
+
+/** Which area each open gate leads to. */
+const LEADS_TO: Partial<Record<GateId, AreaId>> = { tea: 'tea', lotus: 'lake', back: 'courtyard' };
+
+/** Where you come out (just inside the gate, facing in), by `from>to`. */
+const ARRIVALS: Record<string, { x: number; z: number; facing: number }> = {
+  'courtyard>tea': { x: TEA_GATE.x, z: -23.2, facing: Math.PI },
+  'courtyard>lake': { x: -23.6, z: LOTUS_GATE.z, facing: -Math.PI / 2 },
+  'tea>courtyard': { x: TEA_GATE.x, z: -16.8, facing: 0 },
+  'lake>courtyard': { x: -17.8, z: LOTUS_GATE.z, facing: Math.PI / 2 },
+};
+
+export interface Exit {
+  gate: GateId;
+  to: AreaId;
+  x: number;
+  z: number;
+  rot: 0 | 90;
+  width: number;
+  /** The edge of the area the gate stands on (z for rot 0, x for rot 90). */
+  edge: number;
+  /** Where you appear in `to`. */
+  arrive: { x: number; z: number; facing: number };
+}
+
+function exitsOf(area: AreaId): Exit[] {
+  return AREA_PROPS[area].flatMap((p) => {
+    if (p.kind !== 'gate' || !GATE_INFO[p.id].open) return [];
+    const to = LEADS_TO[p.id];
+    const arrive = to && ARRIVALS[`${area}>${to}`];
+    if (!to || !arrive) return [];
+    const b = AREA_BOUNDS[area];
+    const edge =
+      p.rot === 0
+        ? Math.abs(p.z - b.minZ) < Math.abs(p.z - b.maxZ)
+          ? b.minZ
+          : b.maxZ
+        : Math.abs(p.x - b.minX) < Math.abs(p.x - b.maxX)
+          ? b.minX
+          : b.maxX;
+    return [{ gate: p.id, to, x: p.x, z: p.z, rot: p.rot, width: p.width, edge, arrive }];
+  });
+}
+
+/** The open gates of each area and where they lead. */
+export const AREA_EXITS: Record<AreaId, readonly Exit[]> = {
+  courtyard: exitsOf('courtyard'),
+  tea: exitsOf('tea'),
+  lake: exitsOf('lake'),
+};
+
+/** Walking this close (m) to the area's edge inside an open gate takes you through. */
+export const EXIT_DEPTH = 1;
+
+/**
+ * The gate `p` is walking through, if any: within the opening and up against the edge of
+ * the area. `slack` widens it (the server allows for positions that lag a little).
+ */
+export function exitAt(area: AreaId, p: Vec2, slack = 0): Exit | null {
+  for (const e of AREA_EXITS[area]) {
+    const along = e.rot === 0 ? Math.abs(p.x - e.x) : Math.abs(p.z - e.z);
+    const across = e.rot === 0 ? Math.abs(p.z - e.edge) : Math.abs(p.x - e.edge);
+    if (along <= e.width / 2 - 0.2 + slack && across <= EXIT_DEPTH + slack) return e;
+  }
+  return null;
+}
+
+/** Each area's starting point when you arrive without coming through a gate. */
+export const AREA_SPAWNS: Record<AreaId, { x: number; z: number; facing: number }> = {
+  courtyard: COURTYARD_SPAWN,
+  tea: ARRIVALS['courtyard>tea'] as { x: number; z: number; facing: number },
+  lake: ARRIVALS['courtyard>lake'] as { x: number; z: number; facing: number },
+};

@@ -1,6 +1,8 @@
 import {
   type AppleView,
-  COURTYARD,
+  AREA_WORLDS,
+  type AreaId,
+  areaAt,
   type Interactable,
   isFree,
   LANTERNS,
@@ -18,11 +20,11 @@ export const MAX_APPLES = 8;
 const round = (n: number) => Math.round(n * 100) / 100;
 
 /**
- * The state of the courtyard's things, in memory: which lanterns are lit, who sits where,
+ * The state of an area's things, in memory: which lanterns are lit, who sits where,
  * apples on the ground. Resets when the server restarts, which is fine for a garden.
  */
 export class CourtyardThings {
-  readonly lanterns = new Map(LANTERNS.map((l) => [l.id, true]));
+  readonly lanterns: Map<string, boolean>;
   /** Seat id → user id. */
   readonly seats = new Map<string, string>();
   readonly apples = new Map<string, AppleView & { at: number }>();
@@ -32,7 +34,10 @@ export class CourtyardThings {
   constructor(
     private readonly now: () => number,
     private readonly random: () => number = Math.random,
-  ) {}
+    readonly area: AreaId = 'courtyard',
+  ) {
+    this.lanterns = new Map(LANTERNS.filter((l) => areaAt(l) === area).map((l) => [l.id, true]));
+  }
 
   state(): Omit<WorldState, 'animals' | 'sticks' | 'feeds' | 'teapots'> {
     this.expireApples();
@@ -62,7 +67,7 @@ export class CourtyardThings {
       const angle = this.random() * Math.PI * 2;
       const d = tree.r + 0.7 + this.random() * 1.0;
       const p = { x: tree.x + Math.cos(angle) * d, z: tree.z + Math.sin(angle) * d };
-      if (!isFree(p, PLAYER_RADIUS, COURTYARD)) continue;
+      if (!isFree(p, PLAYER_RADIUS, AREA_WORLDS[this.area])) continue;
       this.appleSeq += 1;
       const apple = { id: `apple:${this.appleSeq}`, tree: tree.id, x: round(p.x), z: round(p.z) };
       this.apples.set(apple.id, { ...apple, at: now });

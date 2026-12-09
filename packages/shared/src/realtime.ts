@@ -3,6 +3,7 @@ import type { Character } from './character';
 import type { StatusView } from './status';
 import { type VoiceState, VoiceStateSchema } from './voice';
 import type { AnimalTuple, FeedView, StickView } from './world/animals';
+import { AREA_IDS, type AreaId } from './world/courtyard';
 import type { CatchView, FishingView } from './world/fishing';
 import { ACTION_IDS, type ActionId, type AppleView } from './world/interactions';
 import type { CupView, TeapotView } from './world/tea';
@@ -13,6 +14,9 @@ import type { CupView, TeapotView } from './world/tea';
  * 1. The client opens the socket and sends `hello` with its access token.
  * 2. The server answers `welcome` (everyone in the area, recent chat) or closes the socket.
  * 3. The client sends `move` while walking and `say` to chat; the server broadcasts.
+ * 4. Walking through a gate, the client sends `travel`; the server moves it to that area
+ *    and sends a fresh `welcome`. Each area (courtyard, tea clearing, lake shore) is its own
+ *    space: people, chat, things and animals in one are not seen from another.
  *
  * Positions are client-driven but checked by the server (speed and bounds). Anything that
  * decides an outcome (seats, fish) will be server-side when it exists.
@@ -50,7 +54,10 @@ export const ClientMessageSchema = z.discriminatedUnion('t', [
   z.object({
     t: z.literal('hello'),
     token: z.string().min(1).max(4096),
-    /** Where the client already is (after a reconnect). Omitted on a fresh page load. */
+    /**
+     * Where the client already is (after a reconnect); the area is the one this point lies
+     * in. Omitted on a fresh page load.
+     */
     at: PoseSchema.optional(),
     /** Which room (the main courtyard when omitted). Entry is checked against membership. */
     room: z.string().min(1).max(40).optional(),
@@ -58,7 +65,12 @@ export const ClientMessageSchema = z.discriminatedUnion('t', [
     tz: z.string().max(64).optional(),
   }),
   PoseSchema.extend({ t: z.literal('move'), speed: z.number().min(0).max(50) }),
-  z.object({ t: z.literal('say'), text: z.string().trim().min(1).max(CHAT_MAX_LENGTH) }),
+  z.object({
+    t: z.literal('say'),
+    text: z.string().trim().min(1).max(CHAT_MAX_LENGTH),
+    /** Only this area (default), or everyone in the room whatever area they are in. */
+    channel: z.enum(['area', 'room']).optional(),
+  }),
   /** Use something: sit on a seat, toggle a lantern, hug/kick a tree, pick up an apple. */
   z.object({
     t: z.literal('act'),
@@ -71,6 +83,8 @@ export const ClientMessageSchema = z.discriminatedUnion('t', [
   z.object({ t: z.literal('away'), away: z.boolean() }),
   /** Joined / left voice chat, or (un)muted the microphone. */
   z.object({ t: z.literal('voice'), state: VoiceStateSchema }),
+  /** Walking through a gate into another area (you must be in the gate). */
+  z.object({ t: z.literal('travel'), to: z.enum(AREA_IDS) }),
 ]);
 export type ClientMessage = z.infer<typeof ClientMessageSchema>;
 
@@ -100,6 +114,9 @@ export interface PlayerView {
   voice: VoiceState;
 }
 
+/** Who hears a chat line: the people in the speaker's area, or the whole room. */
+export type ChatChannel = 'area' | 'room';
+
 export interface ChatMessage {
   id: string;
   from: string;
@@ -107,12 +124,15 @@ export interface ChatMessage {
   text: string;
   /** Epoch ms. */
   at: number;
+  channel: ChatChannel;
+  /** Where it was said. */
+  area: AreaId;
 }
 
 /** [id, x, z, facing, speed] — compact, sent ten times a second. */
 export type MoveTuple = [string, number, number, number, number];
 
-/** Shared state of the courtyard's things. */
+/** Shared state of the things in an area. */
 export interface WorldState {
   /** Lantern id → lit. */
   lanterns: Record<string, boolean>;
@@ -162,12 +182,16 @@ export type ActionError =
   /** Struck too late (or not at all). */
   | 'GOT_AWAY'
   /** The bag is full: let some go first. */
-  | 'BAG_FULL';
+  | 'BAG_FULL'
+  /** The fish in that tank were fed a moment ago. */
+  | 'FED';
 
 export type ServerMessage =
   | {
       t: 'welcome';
       room: string;
+      /** The area you are in; everything else in the message is about this area. */
+      area: AreaId;
       you: PlayerView;
       players: PlayerView[];
       chat: ChatMessage[];

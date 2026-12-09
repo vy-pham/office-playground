@@ -1,5 +1,7 @@
 import {
-  COURTYARD_PROPS,
+  AREA_PROPS,
+  type AreaId,
+  areaAt,
   GATE_INFO,
   type StatusView,
   TEA_TABLES,
@@ -15,10 +17,9 @@ import { type Bubble, usePresence } from './presence';
 import { STATUS_EMOJI } from './StatusPanel';
 import { useVoice } from './voice';
 
-const GATES = COURTYARD_PROPS.flatMap((p) => (p.kind === 'gate' && p.id !== 'main' ? [p] : []));
-
 /** Gate signs and name tags, positioned by <LabelProjector> inside the canvas. */
-export function WorldLabels({ selfName }: { selfName: string }) {
+export function WorldLabels({ selfName, area }: { selfName: string; area: AreaId }) {
+  const gates = AREA_PROPS[area].flatMap((p) => (p.kind === 'gate' && p.id !== 'main' ? [p] : []));
   const t = useT();
   const players = usePresence((s) => s.players);
   const bubbles = usePresence((s) => s.bubbles);
@@ -29,7 +30,7 @@ export function WorldLabels({ selfName }: { selfName: string }) {
   const speaking = useVoice((s) => s.speaking);
   return (
     <div className="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden>
-      {GATES.map((g) => (
+      {gates.map((g) => (
         <WorldLabel key={g.id} id={`gate:${g.id}`} position={[g.x, 5.1, g.z]}>
           <div className="whitespace-nowrap rounded-2xl bg-paper/90 px-4 py-2 text-center text-ink shadow-lg shadow-ink/10">
             <p className="font-semibold">{t(`world.gate.${g.id}` as MessageKey)}</p>
@@ -39,7 +40,7 @@ export function WorldLabels({ selfName }: { selfName: string }) {
           </div>
         </WorldLabel>
       ))}
-      {TEA_TABLES.map((table) => (
+      {TEA_TABLES.filter((table) => areaAt(table) === area).map((table) => (
         <TeapotLabel key={table.id} id={table.id} x={table.x} z={table.z} />
       ))}
       {Object.values(players).map((p) => (

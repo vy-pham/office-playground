@@ -1,13 +1,17 @@
 import {
   ACTIONS,
   type ActionError,
+  AREA_SPAWNS,
+  AREA_WORLDS,
+  type AreaId,
+  areaAt,
   BAG_SIZE,
   type CatchView,
   CHAT_HISTORY,
+  type ChatChannel,
   type ChatMessage,
   type ClientMessage,
-  COURTYARD,
-  COURTYARD_SPAWN,
+  type CollisionWorld,
   clampToBounds,
   dayKey,
   type Emote,
@@ -47,6 +51,9 @@ const ANIMAL_ACTIONS = new Set([
   'throwSeeds',
   'takeFishFood',
   'throwFishFood',
+  'feedAquarium',
+  'takeBread',
+  'throwBread',
 ]);
 
 const TEA_ACTIONS = new Set(['brewTea', 'pourTea', 'brewCoffee', 'drink', 'dropCup']);
@@ -58,6 +65,7 @@ const FROM_SEAT = new Set([
   'putCat',
   'throwSeeds',
   'throwFishFood',
+  'throwBread',
   'pourTea',
   'drink',
   'dropCup',
@@ -94,9 +102,16 @@ const round = (n: number) => Math.round(n * 100) / 100;
 const normaliseAngle = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 
 /**
- * One copy of the courtyard: the people in it, its chat and its things. All in memory.
- * The hub owns connections and decides who may enter; a room only plays the game.
+ * One area (courtyard, tea clearing or lake shore) of one playground room: the people in
+ * it, its chat and its things. All in memory. The hub owns connections, decides who may
+ * enter and moves people between areas; a room only plays the game.
  */
+/** Chat heard in every area of a room. The hub keeps one per room. */
+export interface RoomChannel {
+  readonly history: ChatMessage[];
+  post(message: ChatMessage): void;
+}
+
 export class Room {
   readonly clients = new Map<string, Client>();
   private readonly lastSeen = new Map<string, Pose & { at: number }>();
@@ -107,19 +122,25 @@ export class Room {
   readonly animals: AnimalSim;
   readonly tea: TeaHouse;
   readonly angling: Angling;
+  private readonly world: CollisionWorld;
 
   constructor(
+    /** The playground room this area belongs to. */
     readonly id: string,
+    readonly area: AreaId,
     private readonly now: () => number,
     random: () => number = Math.random,
     private readonly fish?: FishStore,
     /** Told about every chat line (for push notifications to people who are away). */
     private readonly onChat?: (message: ChatMessage) => void,
+    /** The room-wide channel, shared by all areas of the room. */
+    private readonly lobby?: RoomChannel,
   ) {
+    this.world = AREA_WORLDS[area];
     this.angling = new Angling(now, random);
-    this.things = new CourtyardThings(now, random);
+    this.things = new CourtyardThings(now, random, area);
     // Cats nap on the same seats people sit on.
-    this.animals = new AnimalSim(now, random, this.things.seats);
+    this.animals = new AnimalSim(now, random, this.things.seats, area);
     this.tea = new TeaHouse(now);
   }
 
@@ -134,29 +155,33 @@ export class Room {
 
   /**
    * Adds a connected client. `previous` is the same account's older connection in this
-   * room (another tab): the avatar is handed over without a leave/join flicker.
+   * room (another tab): the avatar is handed over without a leave/join flicker. Someone
+   * coming through a gate (`carrying`) keeps the drink in their hands.
    */
-  enter(client: Client, claimed: Pose | undefined, previous: Client | undefined) {
+  enter(client: Client, claimed: Pose | undefined, previous: Client | undefined, carrying = false) {
     const id = client.view.id;
     const seated = previous?.view.seat ? previous.view : undefined;
     const at = seated
       ? { x: seated.x, z: seated.z, facing: seated.facing }
       : this.startingPose(id, claimed, previous?.view);
+    const drink = carrying && isDrink(client.view.holding);
     Object.assign(client.view, at, {
       speed: 0,
       seat: seated?.seat ?? null,
-      holding: previous?.view.holding ?? null,
-      cup: previous?.view.cup ?? null,
+      holding: previous?.view.holding ?? (drink ? client.view.holding : null),
+      cup: previous?.view.cup ?? (drink ? client.view.cup : null),
       fishing: previous?.view.fishing ?? null,
     });
+    client.dirty = false;
     if (previous) this.clients.delete(id);
     this.clients.set(id, client);
     this.send(client, {
       t: 'welcome',
       room: this.id,
+      area: this.area,
       you: client.view,
       players: this.online.filter((p) => p.id !== id),
-      chat: this.chat,
+      chat: this.chatHistory(),
       world: {
         ...this.things.state(),
         animals: this.animals.all(),
@@ -168,17 +193,19 @@ export class Room {
     this.broadcast({ t: previous ? 'update' : 'join', player: client.view }, id);
   }
 
-  leave(client: Client) {
+  /** Someone left (or went through a gate: `travelling` keeps a drink in their hands). */
+  leave(client: Client, travelling = false) {
     const { id, x, z, facing } = client.view;
     // A replaced connection is no longer registered; its successor keeps the avatar.
     if (this.clients.get(id) !== client) return;
     this.clients.delete(id);
     this.things.leaveSeat(id);
     // A drink is just set down; a stick or cat is dropped where they stood.
-    if (isDrink(client.view.holding)) putDown(client.view);
+    const drink = isDrink(client.view.holding);
+    if (drink && !travelling) putDown(client.view);
     this.angling.forget(id);
     client.view.fishing = null;
-    if (client.view.holding) {
+    if (client.view.holding && !drink) {
       this.animals.dropAll(client.view);
       this.broadcast({ t: 'sticks', sticks: this.animals.stickViews() });
     }
@@ -186,6 +213,7 @@ export class Room {
     const seat = client.view.seat ? interactableById(client.view.seat) : undefined;
     const spot = seat ? standPoint(seat as SeatSpot, facing) : { x, z };
     this.lastSeen.set(id, { ...spot, facing, at: this.now() });
+    client.view.seat = null;
     this.broadcast({ t: 'leave', id });
   }
 
@@ -199,7 +227,7 @@ export class Room {
    * everyone else appears near the spawn point, spread out so arrivals do not stack up.
    */
   private startingPose(userId: string, claimed: Pose | undefined, previous?: PlayerView): Pose {
-    if (claimed && isFree(claimed, PLAYER_RADIUS, COURTYARD)) {
+    if (claimed && areaAt(claimed) === this.area && isFree(claimed, PLAYER_RADIUS, this.world)) {
       return { x: claimed.x, z: claimed.z, facing: normaliseAngle(claimed.facing) };
     }
     if (previous) return { x: previous.x, z: previous.z, facing: previous.facing };
@@ -207,19 +235,17 @@ export class Room {
     if (seen && this.now() - seen.at < REMEMBER_POSITION_MS) {
       return { x: seen.x, z: seen.z, facing: seen.facing };
     }
+    const spawn = AREA_SPAWNS[this.area];
     for (let i = 0; i < 20; i++) {
       const angle = Math.random() * Math.PI * 2;
       const r = i === 0 ? 0 : 0.8 + Math.random() * 2.2;
-      const p = {
-        x: COURTYARD_SPAWN.x + Math.cos(angle) * r,
-        z: COURTYARD_SPAWN.z + Math.sin(angle) * r,
-      };
+      const p = { x: spawn.x + Math.cos(angle) * r, z: spawn.z + Math.sin(angle) * r };
       const crowded = this.online.some((o) => Math.hypot(o.x - p.x, o.z - p.z) < 0.9);
-      if (!crowded && isFree(p, PLAYER_RADIUS, COURTYARD)) {
-        return { x: round(p.x), z: round(p.z), facing: COURTYARD_SPAWN.facing };
+      if (!crowded && isFree(p, PLAYER_RADIUS, this.world)) {
+        return { x: round(p.x), z: round(p.z), facing: spawn.facing };
       }
     }
-    return { x: COURTYARD_SPAWN.x, z: COURTYARD_SPAWN.z, facing: COURTYARD_SPAWN.facing };
+    return { x: spawn.x, z: spawn.z, facing: spawn.facing };
   }
 
   // ── Messages ────────────────────────────────────────────────────────────────
@@ -227,11 +253,12 @@ export class Room {
   onMessage(client: Client, msg: ClientMessage, now: number) {
     switch (msg.t) {
       case 'hello':
+      case 'travel': // handled by the hub
         return;
       case 'move':
         return this.onMove(client, msg, now);
       case 'say':
-        return this.onSay(client, msg.text, now);
+        return this.onSay(client, msg.text, msg.channel ?? 'area', now);
       case 'act':
         return this.onAct(client, msg.id, msg.action, now);
       case 'stand':
@@ -260,6 +287,9 @@ export class Room {
   ) {
     if (now - client.lastActionAt < ACTION_GAP_MS) return;
     client.lastActionAt = now;
+    // Things in other areas are out of this world.
+    const fixed = interactableById(id);
+    if (fixed && areaAt(fixed) !== this.area) return;
     const v = client.view;
     const fail = (code: ActionError) => this.send(client, { t: 'error', code });
 
@@ -409,6 +439,36 @@ export class Room {
         this.emote(client, 'throwFishFood', {
           id: feed.id,
           kind: 'fishfood',
+          x: feed.x,
+          z: feed.z,
+          r: 0,
+        });
+        this.broadcast({ t: 'update', player: v });
+        this.broadcast({ t: 'feeds', feeds: sim.feedViews() });
+        return;
+      }
+      case 'feedAquarium': {
+        const feed = sim.feedAquarium(v, id);
+        if (typeof feed === 'string') return fail(feed);
+        const tank = interactableById(id);
+        if (tank) this.emote(client, 'feedAquarium', tank);
+        this.broadcast({ t: 'feeds', feeds: sim.feedViews() });
+        return;
+      }
+      case 'takeBread': {
+        const err = sim.takeBread(v, id);
+        if (err) return fail(err);
+        const bag = interactableById(id);
+        if (bag) this.emote(client, 'takeBread', bag);
+        this.broadcast({ t: 'update', player: v });
+        return;
+      }
+      case 'throwBread': {
+        const feed = sim.throwBread(v);
+        if (typeof feed === 'string') return fail(feed);
+        this.emote(client, 'throwBread', {
+          id: feed.id,
+          kind: 'breadbag',
           x: feed.x,
           z: feed.z,
           r: 0,
@@ -596,7 +656,7 @@ export class Room {
 
   /**
    * Trust the client's position within what walking allows: a jump further than the top
-   * speed could cover is cut short, and nobody leaves the courtyard.
+   * speed could cover is cut short, and nobody leaves the area.
    */
   private onMove(
     client: Client,
@@ -615,7 +675,7 @@ export class Room {
       dx *= reach / d;
       dz *= reach / d;
     }
-    const p = clampToBounds({ x: v.x + dx, z: v.z + dz }, PLAYER_RADIUS, COURTYARD.bounds);
+    const p = clampToBounds({ x: v.x + dx, z: v.z + dz }, PLAYER_RADIUS, this.world.bounds);
     v.x = round(p.x);
     v.z = round(p.z);
     v.facing = round(normaliseAngle(m.facing));
@@ -629,7 +689,18 @@ export class Room {
     }
   }
 
-  private onSay(client: Client, text: string, now: number) {
+  /** This area's lines and the room-wide ones, oldest first. */
+  private chatHistory(): ChatMessage[] {
+    if (!this.lobby) return this.chat;
+    return [...this.chat, ...this.lobby.history].sort((a, b) => a.at - b.at).slice(-CHAT_HISTORY);
+  }
+
+  /** A room-wide line, said here or in another area. */
+  deliver(message: ChatMessage) {
+    this.broadcast({ t: 'chat', message });
+  }
+
+  private onSay(client: Client, text: string, channel: ChatChannel, now: number) {
     client.chatTimes = client.chatTimes.filter((t) => now - t < CHAT_WINDOW_MS);
     if (client.chatTimes.length >= CHAT_BURST) {
       this.send(client, { t: 'error', code: 'RATE_LIMITED' });
@@ -642,7 +713,13 @@ export class Room {
       name: client.view.name,
       text: text.replace(/\s+/g, ' '),
       at: now,
+      channel: this.lobby ? channel : 'area',
+      area: this.area,
     };
+    if (message.channel === 'room' && this.lobby) {
+      this.lobby.post(message);
+      return;
+    }
     this.chat.push(message);
     if (this.chat.length > CHAT_HISTORY) this.chat.splice(0, this.chat.length - CHAT_HISTORY);
     this.broadcast({ t: 'chat', message });

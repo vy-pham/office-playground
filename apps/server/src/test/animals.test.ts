@@ -242,3 +242,32 @@ describe('birds', () => {
     }
   });
 });
+
+describe('ducks and the tea house cat', () => {
+  it('swim round the pier to bread thrown on the other side, and dabble at it', () => {
+    sim = new AnimalSim(() => clock, seeded(3), seats, 'lake');
+    expect(sim.animals.map((a) => a.spec.id)).toEqual(['duck:0', 'duck:1', 'duck:2']);
+    const me = { ...person('p1', -23.3, 2.4, -Math.PI / 2), holding: 'bread' };
+    const bread = sim.throwBread(me);
+    if (typeof bread === 'string') throw new Error(bread);
+    expect(bread.kind).toBe('ducks');
+    expect(me.holding).toBeNull();
+    const ducks = sim.animals;
+    expect(run([], 18, () => ducks.every((d) => d.state === 'peck'))).toBe(true);
+    for (const d of ducks) expect(dist(d, bread)).toBeLessThan(0.6);
+  });
+
+  it('bread is only for throwing from near the water', () => {
+    sim = new AnimalSim(() => clock, seeded(3), seats, 'lake');
+    const me = { ...person('p1', -22, 9.5), holding: 'bread' };
+    expect(sim.throwBread(me)).toBe('TOO_FAR');
+  });
+
+  it('the tea house cat naps on the benches at the table, not in the courtyard', () => {
+    sim = new AnimalSim(() => clock, seeded(5), seats, 'tea');
+    expect(sim.animals.map((a) => a.spec.id)).toEqual(['cat:2']);
+    expect(run([], 600, () => [...seats.values()].includes('cat:2'))).toBe(true);
+    const seat = [...seats.entries()].find(([, v]) => v === 'cat:2')?.[0];
+    expect(SEATS.find((s) => s.id === seat)?.fixed).toBe(true);
+  });
+});

@@ -74,7 +74,9 @@ export function Hud({
   useNotesSync(room);
   useEffect(() => bindSound(), []);
   useVoiceHotkey(room);
-  const area = room === MAIN_ROOM ? t('world.area.courtyard') : t('rooms.named', { id: room });
+  // Where you are: the area, and which room (other than the main one).
+  const place = t(`area.${usePresence((s) => s.area)}` as MessageKey);
+  const area = room === MAIN_ROOM ? place : `${t('rooms.named', { id: room })} · ${place}`;
 
   useEffect(() => {
     const mq = window.matchMedia('(pointer: coarse)');

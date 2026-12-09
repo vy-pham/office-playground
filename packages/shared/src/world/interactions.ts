@@ -24,7 +24,9 @@ export type InteractableKind =
   | 'fishboard'
   | 'board'
   | 'clock'
-  | 'altar';
+  | 'altar'
+  | 'aquarium'
+  | 'breadbag';
 
 export const ACTION_IDS = [
   'sit',
@@ -58,6 +60,11 @@ export const ACTION_IDS = [
   'readNotes',
   'readClock',
   'drawFortune',
+  /** A pinch of flakes into a tank in the tea house. */
+  'feedAquarium',
+  /** Bread for the ducks at the lake, then tossed onto the water. */
+  'takeBread',
+  'throwBread',
 ] as const;
 export type ActionId = (typeof ACTION_IDS)[number];
 
@@ -80,12 +87,16 @@ export const ACTIONS: Record<InteractableKind, ActionId[]> = {
   board: ['readNotes'],
   clock: ['readClock'],
   altar: ['drawFortune'],
+  aquarium: ['feedAquarium'],
+  breadbag: ['takeBread'],
 };
 
 /** What is held for a `holding` value: a stick or cat id, or a handful of birdseed. */
 export const SEEDS = 'seeds';
 /** `holding` value for a handful of fish food. */
 export const FISH_FOOD = 'fishfood';
+/** `holding` value for a piece of bread (for the ducks). */
+export const BREAD = 'bread';
 
 /** Things that move or come and go: matched by id prefix, not in the static list. */
 export const isDynamicKind = (kind: InteractableKind) =>
@@ -110,6 +121,8 @@ export const REACH: Record<InteractableKind, number> = {
   board: 1.8,
   clock: 1.3,
   altar: 1.4,
+  aquarium: 1.4,
+  breadbag: 1.2,
 };
 
 export interface Interactable {
@@ -185,6 +198,31 @@ export const NESTS: Interactable[] = COURTYARD_PROPS.flatMap((p) =>
   p.kind === 'nest' ? [p] : [],
 ).map((p, i) => ({ id: `nest:${i}`, kind: 'nest' as const, x: p.x, z: p.z, r: 0 }));
 
+export const BREAD_BAGS: Interactable[] = COURTYARD_PROPS.flatMap((p) =>
+  p.kind === 'breadbag' ? [p] : [],
+).map((p, i) => ({ id: `breadbag:${i}`, kind: 'breadbag' as const, x: p.x, z: p.z, r: 0 }));
+
+export interface AquariumSpot extends Interactable {
+  kind: 'aquarium';
+  /** The way its front glass looks. */
+  facing: number;
+  /** Long side (m) and which fish live in it. */
+  w: number;
+  variant: number;
+}
+export const AQUARIUMS: AquariumSpot[] = COURTYARD_PROPS.flatMap((p) =>
+  p.kind === 'aquarium' ? [p] : [],
+).map((p, i) => ({
+  id: `aquarium:${i}`,
+  kind: 'aquarium' as const,
+  x: p.x,
+  z: p.z,
+  r: 0,
+  facing: p.facing,
+  w: p.w,
+  variant: p.variant,
+}));
+
 export const FISH_FOOD_SACKS: Interactable[] = COURTYARD_PROPS.flatMap((p) =>
   p.kind === 'fishfood' ? [p] : [],
 ).map((p, i) => ({ id: `fishfood:${i}`, kind: 'fishfood' as const, x: p.x, z: p.z, r: 0 }));
@@ -224,7 +262,8 @@ export const FISHING_SPOTS: FishingSpot[] = COURTYARD_PROPS.flatMap((p) =>
   facing: p.facing,
 }));
 
-const STATIC: Interactable[] = [
+/** Every thing that stays put, across the garden. */
+export const STATIC_THINGS: readonly Interactable[] = [
   ...SEATS,
   ...LANTERNS,
   ...TREES,
@@ -238,6 +277,8 @@ const STATIC: Interactable[] = [
   ...NOTICE_BOARDS,
   ...CLOCKS,
   ...ALTARS,
+  ...AQUARIUMS,
+  ...BREAD_BAGS,
 ];
 
 type PondProp = Extract<Prop, { kind: 'pond' }>;
@@ -267,7 +308,7 @@ export function clampToWater(p: Vec2, margin = 0.5): Vec2 {
     z: Math.min(Math.max(p.z, POND_WATER.minZ + margin), POND_WATER.maxZ - margin),
   };
 }
-const BY_ID = new Map(STATIC.map((i) => [i.id, i]));
+const BY_ID = new Map(STATIC_THINGS.map((i) => [i.id, i]));
 
 export const interactableById = (id: string) => BY_ID.get(id);
 
@@ -298,7 +339,7 @@ export function nearestInteractable(p: Vec2, extra: Iterable<Interactable> = [])
     const score = d - (small ? 0.6 : 0);
     if (!best || score < best.d) best = { thing, d: score };
   };
-  for (const thing of STATIC) consider(thing);
+  for (const thing of STATIC_THINGS) consider(thing);
   for (const thing of extra) consider(thing);
   return (best as { thing: Interactable } | null)?.thing ?? null;
 }
@@ -344,6 +385,10 @@ export function approachPoint(thing: Interactable, from: Vec2): Vec2 {
   // The notice board, the clock and the altar are read from the front (+z).
   if (thing.kind === 'board' || thing.kind === 'clock' || thing.kind === 'altar') {
     return { x: thing.x, z: thing.z + 0.9 };
+  }
+  if (thing.kind === 'aquarium') {
+    const facing = (thing as AquariumSpot).facing;
+    return { x: thing.x + Math.sin(facing) * 0.95, z: thing.z + Math.cos(facing) * 0.95 };
   }
   if (thing.kind === 'teastove' || thing.kind === 'coffeebar') {
     return { x: thing.x, z: thing.z + 0.75 };

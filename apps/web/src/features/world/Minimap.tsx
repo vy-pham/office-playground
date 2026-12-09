@@ -1,34 +1,63 @@
 import {
-  COURTYARD_BOUNDS,
+  AREA_BOUNDS,
+  AREA_EXITS,
+  type AreaId,
+  areaAt,
   COURTYARD_PATHS,
   COURTYARD_PLAZA,
   COURTYARD_PROPS,
   COURTYARD_YARD,
+  GARDEN_BOUNDS,
   LAKE_AREA,
   PROP_OBSTACLES,
   TEA_AREA,
+  type Vec2,
 } from '@playground/shared';
 import { useEffect, useRef } from 'react';
 import { Glass } from '../../components/ui';
 import { useT } from '../../i18n';
 import { goTo, player } from './input';
-import { remotes } from './presence';
+import { remotes, usePresence } from './presence';
 import { WORLD } from './props/palette';
 import { toggleMap, useUtilUi } from './utilUi';
 
 /** Pixels per metre. */
 const SCALE = 4.2;
-const B = COURTYARD_BOUNDS;
+const B = GARDEN_BOUNDS;
 const W = Math.round((B.maxX - B.minX) * SCALE);
 const H = Math.round((B.maxZ - B.minZ) * SCALE);
 /** North (−z) is up, as the camera first looks. */
 const px = (x: number) => (x - B.minX) * SCALE;
 const py = (z: number) => (z - B.minZ) * SCALE;
 
+/**
+ * Clicked on the map: walk there if it is in this area; somewhere else, walk to the gate
+ * that leads that way (through it is the next area).
+ */
+function goToward(p: Vec2) {
+  const there = areaAt(p);
+  if (!there || there === player.area) {
+    goTo(p);
+    return;
+  }
+  const exits = AREA_EXITS[player.area];
+  const exit = exits.find((e) => e.to === there) ?? exits.find((e) => e.to === 'courtyard');
+  if (!exit) return;
+  // Just inside the gate, up against the edge: walking there takes you through.
+  const b = AREA_BOUNDS[player.area];
+  const inset = (edge: number, min: number) => (edge === min ? edge + 0.3 : edge - 0.3);
+  goTo(
+    exit.rot === 0
+      ? { x: exit.x, z: inset(exit.edge, b.minZ) }
+      : { x: inset(exit.edge, b.minX), z: exit.z },
+  );
+}
+
 /** The ground, drawn once: forest, the three areas, paths, water and what stands about. */
 function drawGround(
   ctx: CanvasRenderingContext2D,
   labels: Record<'yard' | 'tea' | 'lake', string>,
+  here: AreaId,
 ) {
   ctx.fillStyle = '#6f8a5c';
   ctx.fillRect(0, 0, W, H);
@@ -76,6 +105,12 @@ function drawGround(
   label(labels.yard, 0, 8);
   label(labels.tea, (TEA_AREA.minX + TEA_AREA.maxX) / 2, TEA_AREA.minZ + 2.5);
   label(labels.lake, (LAKE_AREA.minX + LAKE_AREA.maxX) / 2, LAKE_AREA.maxZ - 1.5);
+  // The other areas are greyed out: you only see who is where you are.
+  ctx.fillStyle = 'rgba(40, 46, 42, 0.35)';
+  for (const [id, a] of Object.entries(AREA_BOUNDS)) {
+    if (id === here) continue;
+    ctx.fillRect(px(a.minX), py(a.minZ), (a.maxX - a.minX) * SCALE, (a.maxZ - a.minZ) * SCALE);
+  }
 }
 
 /** A small map of the grounds: everyone as a dot, you as an arrow. Click to walk there. */
@@ -87,11 +122,14 @@ export function Minimap() {
   const yard = t('map.courtyard');
   const tea = t('map.tea');
   const lake = t('map.lake');
+  const area = usePresence((s) => s.area);
 
   useEffect(() => {
     const ctx = ground.current?.getContext('2d');
-    if (open && ctx) drawGround(ctx, { yard, tea, lake });
-  }, [open, yard, tea, lake]);
+    if (!open || !ctx) return;
+    ctx.clearRect(0, 0, W, H);
+    drawGround(ctx, { yard, tea, lake }, area);
+  }, [open, yard, tea, lake, area]);
 
   useEffect(() => {
     if (!open) return;
@@ -157,7 +195,7 @@ export function Minimap() {
           onClick={(e) => {
             const rect = e.currentTarget.getBoundingClientRect();
             const k = W / rect.width;
-            goTo({
+            goToward({
               x: B.minX + ((e.clientX - rect.left) * k) / SCALE,
               z: B.minZ + ((e.clientY - rect.top) * k) / SCALE,
             });

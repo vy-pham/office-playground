@@ -1,11 +1,16 @@
 import type { Server } from 'node:http';
 import {
+  AREA_IDS,
+  type AreaId,
+  areaAt,
+  CHAT_HISTORY,
   type ChatMessage,
   CLOSE_CODES,
   type ClientMessage,
   ClientMessageSchema,
   cleanTimeZone,
   currentStatus,
+  exitAt,
   MAIN_ROOM,
   MOVE_INTERVAL_MS,
   type PlayerView,
@@ -14,7 +19,7 @@ import {
 import { type RawData, type WebSocket, WebSocketServer } from 'ws';
 import type { TokenService } from '../modules/auth/token.service';
 import type { FishStore } from './fishing';
-import { type Client, Room } from './room';
+import { type Client, Room, type RoomChannel } from './room';
 
 /** Seconds to send `hello` after connecting. */
 const HELLO_TIMEOUT_MS = 5_000;
@@ -22,6 +27,10 @@ const HELLO_TIMEOUT_MS = 5_000;
 const HEARTBEAT_MS = 30_000;
 /** Any message type: more than this per second closes the socket. */
 const MAX_MESSAGES_PER_SECOND = 40;
+/** A reload within this long comes back to the area you were in. */
+const REMEMBER_AREA_MS = 30 * 60_000;
+/** Positions lag a little behind the client: how far from a gate's opening still counts. */
+const GATE_SLACK = 0.5;
 
 export interface RealtimeDeps {
   tokens: TokenService;
@@ -40,13 +49,19 @@ export interface RealtimeDeps {
 
 /**
  * WebSocket connections: authenticates them, checks they may enter the room they ask for,
- * and hands them to that room. One connection per account across all rooms: connecting
- * again (another tab, phone, another room) replaces the older connection.
+ * and hands them to the right area of that room. One connection per account across all
+ * rooms: connecting again (another tab, phone, another room) replaces the older one.
+ * Walking through a gate moves the connection from one area to the next.
  */
 export class RealtimeHub {
   /** By user id. */
   private readonly clients = new Map<string, Client>();
+  /** By `roomId/area`. */
   private readonly rooms = new Map<string, Room>();
+  /** Room-wide chat, shared by the areas of each room. */
+  private readonly lobbies = new Map<string, RoomChannel>();
+  /** The area each person was last in, per room (so a reload comes back there). */
+  private readonly lastArea = new Map<string, { area: AreaId; at: number }>();
   private wss: WebSocketServer | null = null;
   private timers: NodeJS.Timeout[] = [];
   private readonly now: () => number;
@@ -76,21 +91,51 @@ export class RealtimeHub {
     this.wss?.close();
   }
 
-  /** The room by id, created on first use. Rooms keep their chat and things while the server runs. */
-  room(id: string): Room {
-    let room = this.rooms.get(id);
+  /**
+   * An area of a room, created on first use. Areas keep their chat and things while the
+   * server runs.
+   */
+  room(id: string, area: AreaId = 'courtyard'): Room {
+    const key = `${id}/${area}`;
+    let room = this.rooms.get(key);
     if (!room) {
       const onChat = this.deps.onChat;
       room = new Room(
         id,
+        area,
         this.now,
         this.deps.random,
         this.deps.fishing,
         onChat && ((message) => onChat(id, message)),
+        this.lobby(id),
       );
-      this.rooms.set(id, room);
+      this.rooms.set(key, room);
     }
     return room;
+  }
+
+  /** The room-wide chat channel of a room: heard in all of its areas. */
+  private lobby(id: string): RoomChannel {
+    let lobby = this.lobbies.get(id);
+    if (!lobby) {
+      const history: ChatMessage[] = [];
+      lobby = {
+        history,
+        post: (message) => {
+          history.push(message);
+          if (history.length > CHAT_HISTORY) history.splice(0, history.length - CHAT_HISTORY);
+          for (const room of this.areasOf(id)) room.deliver(message);
+          this.deps.onChat?.(id, message);
+        },
+      };
+      this.lobbies.set(id, lobby);
+    }
+    return lobby;
+  }
+
+  /** The areas of a room that exist so far. */
+  private areasOf(roomId: string): Room[] {
+    return AREA_IDS.flatMap((area) => this.rooms.get(`${roomId}/${area}`) ?? []);
   }
 
   /** Is this person connected (in any room)? */
@@ -98,27 +143,34 @@ export class RealtimeHub {
     return this.clients.has(userId);
   }
 
-  /** People in a room right now. */
-  onlineIn(roomId: string): number {
-    return this.rooms.get(roomId)?.clients.size ?? 0;
+  /** The area this person is in, if they are connected to this room. */
+  areaOf(userId: string, roomId: string): AreaId | null {
+    const client = this.clients.get(userId);
+    return client && client.room.id === roomId ? client.room.area : null;
   }
 
-  /** Everyone in a room. */
+  /** People in a room right now (all its areas). */
+  onlineIn(roomId: string): number {
+    return this.areasOf(roomId).reduce((n, r) => n + r.clients.size, 0);
+  }
+
+  /** Everyone in a room (all its areas). */
   online(roomId = MAIN_ROOM): PlayerView[] {
-    return this.rooms.get(roomId)?.online ?? [];
+    return this.areasOf(roomId).flatMap((r) => r.online);
   }
 
   /** A room's notice board changed. */
   notesChanged(roomId: string) {
-    this.rooms.get(roomId)?.notesChanged();
+    for (const r of this.areasOf(roomId)) r.notesChanged();
   }
 
   /** The room was deleted: send everyone in it away and forget it. */
   closeRoom(roomId: string) {
-    const room = this.rooms.get(roomId);
-    if (!room) return;
-    for (const c of room.clients.values()) c.ws.close(CLOSE_CODES.roomGone, 'room deleted');
-    this.rooms.delete(roomId);
+    for (const room of this.areasOf(roomId)) {
+      for (const c of room.clients.values()) c.ws.close(CLOSE_CODES.roomGone, 'room deleted');
+      this.rooms.delete(`${roomId}/${room.area}`);
+    }
+    this.lobbies.delete(roomId);
   }
 
   /** The profile or look changed (REST API): show it to everyone in their room. */
@@ -202,7 +254,13 @@ export class RealtimeHub {
     }
     if (ws.readyState !== ws.OPEN) return null;
 
-    const room = this.room(roomId);
+    // A reconnecting client says where it is; a reload goes back to the last area.
+    const remembered = this.lastArea.get(`${user.id}/${roomId}`);
+    const area =
+      (hello.at && areaAt(hello.at)) ||
+      (remembered && this.now() - remembered.at < REMEMBER_AREA_MS ? remembered.area : null) ||
+      'courtyard';
+    const room = this.room(roomId, area);
     const previous = this.clients.get(user.id);
     if (previous) {
       this.clients.delete(user.id);
@@ -252,8 +310,29 @@ export class RealtimeHub {
   }
 
   private leave(client: Client) {
-    if (this.clients.get(client.view.id) === client) this.clients.delete(client.view.id);
+    if (this.clients.get(client.view.id) === client) {
+      this.clients.delete(client.view.id);
+      this.lastArea.set(`${client.view.id}/${client.room.id}`, {
+        area: client.room.area,
+        at: this.now(),
+      });
+    }
     client.room.leave(client);
+  }
+
+  /** Through a gate: leave this area, arrive in the next one (which sends a fresh welcome). */
+  private travel(client: Client, to: AreaId) {
+    const from = client.room;
+    const v = client.view;
+    const exit = exitAt(from.area, v, GATE_SLACK);
+    if (!exit || exit.to !== to || v.seat || v.fishing) {
+      from.send(client, { t: 'error', code: 'TOO_FAR' });
+      return;
+    }
+    from.leave(client, true);
+    const next = this.room(from.id, to);
+    client.room = next;
+    next.enter(client, exit.arrive, undefined, true);
   }
 
   private onMessage(client: Client, msg: ClientMessage) {
@@ -263,7 +342,8 @@ export class RealtimeHub {
       client.ws.close(CLOSE_CODES.flood, 'too many messages');
       return;
     }
-    client.room.onMessage(client, msg, now);
+    if (msg.t === 'travel') this.travel(client, msg.to);
+    else client.room.onMessage(client, msg, now);
   }
 
   private heartbeat() {

@@ -1,8 +1,9 @@
 import {
   type ActionId,
+  AREA_WORLDS,
+  type AreaId,
   buildNavGrid,
   type CatchView,
-  COURTYARD,
   COURTYARD_SPAWN,
   type CupView,
   type FishingView,
@@ -44,6 +45,8 @@ export const camera = {
 
 /** Where the player is now (written by Player, read by the camera). */
 export const player = {
+  /** The area we are in (as the server says); the scene, walls and paths are its. */
+  area: 'courtyard' as AreaId,
   x: COURTYARD_SPAWN.x as number,
   z: COURTYARD_SPAWN.z as number,
   facing: COURTYARD_SPAWN.facing as number,
@@ -76,10 +79,14 @@ export const route = {
   onArrive: null as { id: string; action: ActionId } | null,
 };
 
-let grid: NavGrid | null = null;
-/** Built on first use (a few ms), then reused: the courtyard never changes. */
+const grids = new Map<AreaId, NavGrid>();
+/** Built on first use per area (a few ms), then reused: the layout never changes. */
 const navGrid = () => {
-  grid ??= buildNavGrid(COURTYARD, PLAYER_RADIUS);
+  let grid = grids.get(player.area);
+  if (!grid) {
+    grid = buildNavGrid(AREA_WORLDS[player.area], PLAYER_RADIUS);
+    grids.set(player.area, grid);
+  }
   return grid;
 };
 

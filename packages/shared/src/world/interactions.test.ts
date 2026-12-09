@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { isFree } from './collision';
-import { COURTYARD, PLAYER_RADIUS, TEA_AREA } from './courtyard';
+import {
+  AREA_SPAWNS,
+  AREA_WORLDS,
+  type AreaId,
+  areaAt,
+  COURTYARD,
+  PLAYER_RADIUS,
+  TEA_AREA,
+} from './courtyard';
 import {
   appleThing,
   approachPoint,
@@ -19,8 +27,22 @@ import {
 } from './interactions';
 import { buildNavGrid, findPath } from './pathfinding';
 
-const grid = buildNavGrid(COURTYARD, PLAYER_RADIUS);
-const spawn = { x: 0, z: 12 };
+const grids = new Map<AreaId, ReturnType<typeof buildNavGrid>>();
+const gridOf = (area: AreaId) => {
+  let g = grids.get(area);
+  if (!g) {
+    g = buildNavGrid(AREA_WORLDS[area], PLAYER_RADIUS);
+    grids.set(area, g);
+  }
+  return g;
+};
+const areaOf = (p: { x: number; z: number }) => {
+  const area = areaAt(p);
+  if (!area) throw new Error(`(${p.x}, ${p.z}) is in no area`);
+  return area;
+};
+const tea = gridOf('tea');
+const teaSpawn = AREA_SPAWNS.tea;
 
 describe('interactions', () => {
   it('has two seats per bench, every lantern, and the trees inside the walls', () => {
@@ -35,7 +57,7 @@ describe('interactions', () => {
       for (const side of [1, -1]) {
         const from = { x: seat.x + seat.normal.x * side * 2, z: seat.z + seat.normal.z * side * 2 };
         const pose = seatPose(seat, from);
-        if (!isFree(pose.stand, PLAYER_RADIUS, COURTYARD)) continue; // that side is blocked
+        if (!isFree(pose.stand, PLAYER_RADIUS, AREA_WORLDS[areaOf(seat)])) continue; // blocked
         expect(inReach(pose.stand, seat)).toBe(true);
         const back = standPoint(seat, pose.facing);
         expect(back.x).toBeCloseTo(pose.stand.x);
@@ -47,43 +69,43 @@ describe('interactions', () => {
           seatPose(seat, { x: seat.x + seat.normal.x * side, z: seat.z + seat.normal.z * side })
             .stand,
           PLAYER_RADIUS,
-          COURTYARD,
+          AREA_WORLDS[areaOf(seat)],
         ),
       );
       expect(usable, seat.id).toBe(true);
     }
   });
 
-  it('every lantern, tree and nest can be walked up to from the spawn, ending within reach', () => {
+  it('every lantern, tree and nest can be walked up to from where you arrive, within reach', () => {
     for (const thing of [...LANTERNS, ...TREES, ...NESTS, ...FISH_FOOD_SACKS]) {
-      const path = findPath(grid, spawn, approachPoint(thing, spawn));
+      const area = areaOf(thing);
+      const spawn = AREA_SPAWNS[area];
+      const path = findPath(gridOf(area), spawn, approachPoint(thing, spawn));
       expect(path, thing.id).not.toBeNull();
       const end = path?.at(-1) ?? spawn;
       expect(inReach(end, thing, 0.2), thing.id).toBe(true);
     }
   });
 
-  it('walks through the tea gate to the stove, the coffee bar and the table', () => {
+  it('walks from the tea gate to the stove, the coffee bar and the table', () => {
     for (const thing of [...TEA_STOVES, ...COFFEE_BARS, ...TEA_TABLES]) {
-      const path = findPath(grid, spawn, approachPoint(thing, spawn));
+      const path = findPath(tea, teaSpawn, approachPoint(thing, teaSpawn));
       expect(path, thing.id).not.toBeNull();
-      const end = path?.at(-1) ?? spawn;
+      const end = path?.at(-1) ?? teaSpawn;
       expect(inReach(end, thing, 0.2), thing.id).toBe(true);
-      // Through the tea gate, not over the wall.
-      expect(path?.some((p) => p.z < -19 && Math.abs(p.x + 12) > 2.5 && p.z > -21.5)).toBe(false);
     }
   });
 
-  it('the forest around the clearing is closed: no way to the study gate or beyond', () => {
-    // Routes to closed-off places stop short at the nearest walkable spot.
+  it('each area is closed: routes elsewhere stop short at its edge', () => {
     for (const target of [
-      { x: 12, z: -24 },
+      { x: -12, z: -16 },
       { x: 0, z: -26 },
     ]) {
-      const end = findPath(grid, spawn, target)?.at(-1);
+      const end = findPath(tea, teaSpawn, target)?.at(-1);
       expect(!end || Math.hypot(end.x - target.x, end.z - target.z) > 2).toBe(true);
     }
-    expect(isFree({ x: -12, z: -24 }, PLAYER_RADIUS, COURTYARD)).toBe(true);
+    expect(isFree({ x: -12, z: -24 }, PLAYER_RADIUS, COURTYARD)).toBe(false);
+    expect(isFree({ x: -12, z: -24 }, PLAYER_RADIUS, AREA_WORLDS.tea)).toBe(true);
   });
 
   it('people at the tea table sit facing it and get up behind their bench', () => {
@@ -100,8 +122,8 @@ describe('interactions', () => {
         expect(Math.cos(pose.facing - toTable)).toBeGreaterThan(0.8);
         // Getting up puts you behind the bench, away from the table, on free ground.
         expect(Math.abs(pose.stand.z - table.z)).toBeGreaterThan(Math.abs(seat.z - table.z));
-        expect(isFree(pose.stand, PLAYER_RADIUS, COURTYARD), seat.id).toBe(true);
-        expect(findPath(grid, spawn, pose.stand), seat.id).not.toBeNull();
+        expect(isFree(pose.stand, PLAYER_RADIUS, AREA_WORLDS.tea), seat.id).toBe(true);
+        expect(findPath(tea, teaSpawn, pose.stand), seat.id).not.toBeNull();
       }
       // The teapot can be reached from the seat.
       expect(inReach(seatPose(seat, seat).stand, table) || inReach(seat, table)).toBe(true);

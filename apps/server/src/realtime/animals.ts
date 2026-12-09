@@ -1,12 +1,18 @@
 import {
   type ActionError,
-  ANIMALS,
   type AnimalSpec,
   type AnimalState,
   type AnimalTuple,
+  AREA_WORLDS,
+  type AreaId,
+  animalsIn,
+  areaAt,
+  BREAD,
   buildNavGrid,
-  COURTYARD,
+  type CollisionWorld,
+  clampToLakeWater,
   clampToWater,
+  distanceToLakeWater,
   distanceToWater,
   type FeedView,
   FISH_FOOD,
@@ -15,8 +21,10 @@ import {
   inReach,
   interactableById,
   isFree,
+  LAKE_PIER,
   type NavGrid,
   nearestWalkable,
+  onLakeWater,
   PERCHES,
   type Perch,
   PLAYER_RADIUS,
@@ -37,6 +45,7 @@ const REACH_SLACK = 0.8;
 const DOG = { walk: 2.2, run: 5.2, followRange: 10, keepAway: 1.5 };
 const CAT = { walk: 0.9, run: 3.6 };
 const BIRD = { speed: 6, scareRadius: 2.2 };
+const DUCK = { paddle: 0.45, hurry: 0.95, gap: 0.55 };
 /** A carried cat wriggles free after this long. */
 const CARRY_MS = 30_000;
 /** How far a stick flies. */
@@ -44,18 +53,31 @@ const THROW_DISTANCE = 6.5;
 /** A thrown stick is in the air this long. */
 const STICK_FLIGHT_MS = 700;
 /** Scattered food lasts this long, and at most this many patches of each kind at once. */
-const FEED_MS = { birds: 25_000, fish: 20_000 };
+const FEED_MS: Record<FeedView['kind'], number> = {
+  birds: 25_000,
+  fish: 20_000,
+  tank: 12_000,
+  ducks: 20_000,
+};
 const MAX_FEEDS = 3;
 /** Fish food can be thrown from this close to the water, and lands this far out. */
 const POND_THROW_REACH = 2.5;
 const POND_THROW_DISTANCE = 2.2;
 /** How far ahead seed is scattered. */
 const SCATTER_DISTANCE = 3;
+/** Bread can be tossed from this close to the lake, and lands this far out. */
+const LAKE_THROW_REACH = 2.5;
+const LAKE_THROW_DISTANCE = 2.5;
 
-let navGrid: NavGrid | null = null;
-const grid = () => {
-  navGrid ??= buildNavGrid(COURTYARD, PLAYER_RADIUS);
-  return navGrid;
+/** One walking grid per area, built on first use (the layout never changes). */
+const grids = new Map<AreaId, NavGrid>();
+const gridOf = (area: AreaId) => {
+  let grid = grids.get(area);
+  if (!grid) {
+    grid = buildNavGrid(AREA_WORLDS[area], PLAYER_RADIUS);
+    grids.set(area, grid);
+  }
+  return grid;
 };
 
 const round = (n: number) => Math.round(n * 100) / 100;
@@ -98,12 +120,16 @@ export interface SimContext {
 }
 
 /**
- * The courtyard's animals and sticks, simulated on the server ten times a second while
- * someone is in the room. Seats are shared with people: a cat lying on one holds it in
- * the same map (`seat id → occupant id`).
+ * The animals of one area (and, in the courtyard, the sticks), simulated on the server ten
+ * times a second while someone is there. Seats are shared with people: a cat lying on one
+ * holds it in the same map (`seat id → occupant id`).
  */
 export class AnimalSim {
   readonly animals: Animal[];
+  private readonly world: CollisionWorld;
+  private readonly grid: () => NavGrid;
+  /** The seats of this area (cats nap on them). */
+  private readonly areaSeats: SeatSpot[];
   readonly sticks = new Map<string, Stick>();
   readonly feeds = new Map<string, FeedView & { until: number }>();
   private feedSeq = 0;
@@ -115,13 +141,18 @@ export class AnimalSim {
     private readonly now: () => number,
     private readonly random: () => number,
     private readonly seats: Map<string, string>,
+    readonly area: AreaId = 'courtyard',
   ) {
     this.last = now();
+    this.world = AREA_WORLDS[area];
+    this.grid = () => gridOf(area);
+    this.areaSeats = SEATS.filter((s) => areaAt(s) === area);
     STICK_SPOTS.forEach((s, i) => {
+      if (areaAt(s) !== area) return;
       this.sticks.set(`stick:${i}`, { id: `stick:${i}`, x: s.x, z: s.z, heldBy: null, landsAt: 0 });
     });
     const perches = [...PERCHES].filter((p) => !p.seat).sort(() => random() - 0.5);
-    this.animals = ANIMALS.map((spec) => {
+    this.animals = animalsIn(area).map((spec) => {
       const a: Animal = {
         spec,
         x: spec.x,
@@ -171,7 +202,7 @@ export class AnimalSim {
     const stick = this.sticks.get(id);
     if (stick) return { id, kind: 'stick', x: stick.x, z: stick.z, r: 0 };
     const a = this.animals.find((x) => x.spec.id === id);
-    if (!a || a.spec.kind === 'bird') return null;
+    if (!a || (a.spec.kind !== 'dog' && a.spec.kind !== 'cat')) return null;
     return { id, kind: a.spec.kind, x: a.x, z: a.z, r: 0 };
   }
 
@@ -201,6 +232,7 @@ export class AnimalSim {
     for (const a of this.animals) {
       if (a.spec.kind === 'dog') sticksChanged = this.dog(a, ctx, now, dt) || sticksChanged;
       else if (a.spec.kind === 'cat') this.cat(a, ctx, now, dt);
+      else if (a.spec.kind === 'duck') this.duck(a, now, dt);
       else this.bird(a, ctx, now, dt);
     }
     const players = this.handsChanged;
@@ -239,7 +271,7 @@ export class AnimalSim {
   }
 
   private walkTo(a: Animal, to: Vec2, speed: number): boolean {
-    const path = findPath(grid(), a, to);
+    const path = findPath(this.grid(), a, to);
     if (!path || path.length === 0) {
       a.path = [];
       return false;
@@ -254,7 +286,7 @@ export class AnimalSim {
       const angle = this.random() * Math.PI * 2;
       const r = radius * (0.3 + this.random() * 0.7);
       const p = { x: around.x + Math.cos(angle) * r, z: around.z + Math.sin(angle) * r };
-      if (isFree(p, PLAYER_RADIUS, COURTYARD)) return p;
+      if (isFree(p, PLAYER_RADIUS, this.world)) return p;
     }
     return null;
   }
@@ -278,7 +310,7 @@ export class AnimalSim {
     a.stick = null;
     if (!stick) return;
     const front = { x: a.x + Math.sin(a.facing) * 0.45, z: a.z + Math.cos(a.facing) * 0.45 };
-    const spot = isFree(front, 0.2, COURTYARD) ? front : { x: a.x, z: a.z };
+    const spot = isFree(front, 0.2, this.world) ? front : { x: a.x, z: a.z };
     Object.assign(stick, { x: round(spot.x), z: round(spot.z), heldBy: null });
   }
 
@@ -376,7 +408,7 @@ export class AnimalSim {
                 x: player.x + ((a.x - player.x) / d) * DOG.keepAway,
                 z: player.z + ((a.z - player.z) / d) * DOG.keepAway,
               };
-              const target = nearestWalkable(grid(), back) ?? back;
+              const target = nearestWalkable(this.grid(), back) ?? back;
               this.walkTo(a, target, d > 5 ? DOG.run : DOG.walk);
             }
             a.state = moving(a.speed);
@@ -502,9 +534,9 @@ export class AnimalSim {
         }
         if (now < a.until) return;
         if (now > a.seatsAfter && this.random() < 0.6) {
-          const free = SEATS.filter((s) => !this.seats.has(s.id)).sort(
-            (s, t) => dist(a, s) - dist(a, t),
-          );
+          const free = this.areaSeats
+            .filter((s) => !this.seats.has(s.id))
+            .sort((s, t) => dist(a, s) - dist(a, t));
           const seat = free[Math.floor(this.random() * Math.min(3, free.length))];
           if (seat && this.walkTo(a, seatPose(seat, a).stand, CAT.walk)) {
             a.task = 'toSeat';
@@ -526,9 +558,9 @@ export class AnimalSim {
       x: carrier.x + Math.sin(carrier.facing) * 0.7,
       z: carrier.z + Math.cos(carrier.facing) * 0.7,
     };
-    const spot = isFree(front, 0.25, COURTYARD)
+    const spot = isFree(front, 0.25, this.world)
       ? front
-      : (nearestWalkable(grid(), carrier) ?? carrier);
+      : (nearestWalkable(this.grid(), carrier) ?? carrier);
     Object.assign(a, { x: spot.x, z: spot.z, y: 0, link: '', path: [] });
     a.seatsAfter = now + 15_000;
     if (how === 'escape') {
@@ -647,6 +679,105 @@ export class AnimalSim {
     a.state = 'fly';
   }
 
+  /**
+   * Ducks: the mother paddles about the lake, now and then resting, with the ducklings in a
+   * line behind her. Bread on the water brings them all over to dabble at it.
+   */
+  private duck(a: Animal, now: number, dt: number) {
+    const ducks = this.animals.filter((o) => o.spec.kind === 'duck');
+    const mother = ducks[0] as Animal;
+    const bread = [...this.feeds.values()].filter((f) => f.kind === 'ducks');
+    if (bread.length > 0) {
+      const crumb = bread.sort((p, q) => dist(a, p) - dist(a, q))[0] as FeedView;
+      // Round the crumbs, each at its own place.
+      const k = ducks.indexOf(a);
+      const angle = (k / ducks.length) * Math.PI * 2;
+      const spot = clampToLakeWater({
+        x: crumb.x + Math.cos(angle) * 0.35,
+        z: crumb.z + Math.sin(angle) * 0.35,
+      });
+      if (this.paddle(a, spot, DUCK.hurry, dt)) {
+        a.facing = Math.atan2(crumb.x - a.x, crumb.z - a.z);
+        a.state = 'peck';
+      } else a.state = 'swim';
+      return;
+    }
+    if (a === mother) {
+      if (a.path.length === 0) {
+        a.state = 'idle';
+        if (now < a.until) return;
+        const to = this.waterSpot(a, 5);
+        if (to) a.path = [to];
+        a.until = now + 3000 + this.random() * 7000;
+        return;
+      }
+      a.state = 'swim';
+      if (this.paddle(a, a.path[0] as Vec2, DUCK.paddle, dt)) a.path = [];
+      return;
+    }
+    // A duckling: its place in the line behind the one in front.
+    const ahead = ducks[ducks.indexOf(a) - 1] ?? mother;
+    const slot = {
+      x: ahead.x - Math.sin(ahead.facing) * DUCK.gap,
+      z: ahead.z - Math.cos(ahead.facing) * DUCK.gap,
+    };
+    const target = onLakeWater(slot, 0.3) ? slot : { x: ahead.x, z: ahead.z };
+    const far = dist(a, target);
+    if (far < 0.12) {
+      a.state = mother.state === 'swim' ? 'swim' : 'idle';
+      return;
+    }
+    a.state = 'swim';
+    this.paddle(a, target, Math.min(DUCK.hurry, DUCK.paddle + far * 0.8), dt);
+  }
+
+  /**
+   * Swims towards `to`, going round the end of the pier when it is in the way: to the
+   * corner on `to`'s side if that is a clear swim, else first to the corner on this side.
+   * True once there.
+   */
+  private paddle(a: Animal, to: Vec2, speed: number, dt: number): boolean {
+    let goal = to;
+    if (!this.clearWater(a, to)) {
+      const pz = (LAKE_PIER.minZ + LAKE_PIER.maxZ) / 2;
+      const north = { x: LAKE_PIER.minX - 0.9, z: LAKE_PIER.minZ - 0.7 };
+      const south = { x: LAKE_PIER.minX - 0.9, z: LAKE_PIER.maxZ + 0.7 };
+      const [far, near] = to.z < pz ? [north, south] : [south, north];
+      goal = this.clearWater(a, far) ? far : near;
+    }
+    const d = dist(a, goal);
+    if (d > 0.01) {
+      const step = Math.min(d, speed * dt);
+      const next = { x: a.x + ((goal.x - a.x) / d) * step, z: a.z + ((goal.z - a.z) / d) * step };
+      a.facing = Math.atan2(goal.x - a.x, goal.z - a.z);
+      if (onLakeWater(next, 0.25)) {
+        a.x = next.x;
+        a.z = next.z;
+      }
+    }
+    return goal === to && dist(a, to) < 0.08;
+  }
+
+  /** A straight swim from `a` to `b` stays on open water. */
+  private clearWater(a: Vec2, b: Vec2): boolean {
+    const n = Math.ceil(dist(a, b) / 0.3);
+    for (let i = 1; i <= n; i++) {
+      const t = i / n;
+      if (!onLakeWater({ x: a.x + (b.x - a.x) * t, z: a.z + (b.z - a.z) * t }, 0.25)) return false;
+    }
+    return true;
+  }
+
+  private waterSpot(around: Vec2, radius: number): Vec2 | null {
+    for (let i = 0; i < 12; i++) {
+      const angle = this.random() * Math.PI * 2;
+      const r = radius * (0.3 + this.random() * 0.7);
+      const p = { x: around.x + Math.cos(angle) * r, z: around.z + Math.sin(angle) * r };
+      if (onLakeWater(p, 0.8) && this.clearWater(around, p)) return p;
+    }
+    return null;
+  }
+
   // ── What people do ───────────────────────────────────────────────────────────
 
   private reach(player: PlayerView, id: string): Interactable | ActionError {
@@ -674,7 +805,7 @@ export class AnimalSim {
     let landing = { x: player.x, z: player.z };
     for (let d = THROW_DISTANCE; d >= 1; d -= 0.5) {
       const p = { x: player.x + dir.x * d, z: player.z + dir.z * d };
-      if (isFree(p, 0.3, COURTYARD)) {
+      if (isFree(p, 0.3, this.world)) {
         landing = p;
         break;
       }
@@ -753,7 +884,7 @@ export class AnimalSim {
     const from = { x: cat.x, z: cat.z };
     this.unseat(cat);
     const away = { x: from.x + dir.x * 7, z: from.z + dir.z * 7 };
-    const target = nearestWalkable(grid(), away) ?? this.randomSpot(cat, 6);
+    const target = nearestWalkable(this.grid(), away) ?? this.randomSpot(cat, 6);
     cat.seatsAfter = this.now() + 25_000;
     cat.link = '';
     if (target && this.walkTo(cat, target, CAT.run)) cat.task = 'flee';
@@ -786,7 +917,7 @@ export class AnimalSim {
     let spot = { x: player.x, z: player.z };
     for (let d = SCATTER_DISTANCE; d >= 1; d -= 0.5) {
       const p = { x: player.x + dir.x * d, z: player.z + dir.z * d };
-      if (isFree(p, 0.4, COURTYARD)) {
+      if (isFree(p, 0.4, this.world)) {
         spot = p;
         break;
       }
@@ -815,6 +946,40 @@ export class AnimalSim {
     };
     player.holding = null;
     return this.addFeed('fish', clampToWater(ahead));
+  }
+
+  /** A pinch of flakes into a tank: its fish come up to the surface for them. */
+  feedAquarium(player: PlayerView, tankId: string): FeedView | ActionError {
+    const tank = interactableById(tankId);
+    if (tank?.kind !== 'aquarium') return 'GONE';
+    if (!inReach(player, tank, REACH_SLACK)) return 'TOO_FAR';
+    const fed = [...this.feeds.values()].some(
+      (f) => f.kind === 'tank' && f.x === round(tank.x) && f.z === round(tank.z),
+    );
+    if (fed) return 'FED';
+    return this.addFeed('tank', tank);
+  }
+
+  /** At the basket by the lake: a piece of bread (hands must be free). */
+  takeBread(player: PlayerView, bagId: string): ActionError | null {
+    if (player.holding) return 'HANDS_FULL';
+    const bag = interactableById(bagId);
+    if (bag?.kind !== 'breadbag') return 'GONE';
+    if (!inReach(player, bag, REACH_SLACK)) return 'TOO_FAR';
+    player.holding = BREAD;
+    return null;
+  }
+
+  /** Tosses the bread onto the lake in front (from the shore or the pier). */
+  throwBread(player: PlayerView): FeedView | ActionError {
+    if (player.holding !== BREAD) return 'GONE';
+    if (distanceToLakeWater(player) > LAKE_THROW_REACH) return 'TOO_FAR';
+    const ahead = {
+      x: player.x + Math.sin(player.facing) * LAKE_THROW_DISTANCE,
+      z: player.z + Math.cos(player.facing) * LAKE_THROW_DISTANCE,
+    };
+    player.holding = null;
+    return this.addFeed('ducks', clampToLakeWater(ahead));
   }
 
   private addFeed(kind: FeedView['kind'], spot: Vec2): FeedView {

@@ -42,6 +42,32 @@ const named = async (email: string, name: string) => {
   return auth;
 };
 
+/** Connects to a room's realtime socket (at a point, to pick the area) and waits for the welcome. */
+async function enter(
+  url: string,
+  auth: AuthResponse,
+  room?: string,
+  at?: { x: number; z: number },
+) {
+  const ws = new WebSocket(url);
+  sockets.push(ws);
+  const inbox: Array<{ t: string; area?: string }> = [];
+  ws.on('message', (d) => inbox.push(JSON.parse(d.toString())));
+  await new Promise((r) => ws.once('open', r));
+  ws.send(
+    JSON.stringify({
+      t: 'hello',
+      token: auth.accessToken,
+      ...(room ? { room } : {}),
+      ...(at ? { at: { ...at, facing: 0 } } : {}),
+    }),
+  );
+  for (let i = 0; i < 100 && !inbox.some((m) => m.t === 'welcome'); i++) {
+    await new Promise((r) => setTimeout(r, 20));
+  }
+  return { ws, welcome: inbox.find((m) => m.t === 'welcome') };
+}
+
 describe('voice', () => {
   it('is off without a LiveKit server', async () => {
     t = await startTestApp();
@@ -51,15 +77,24 @@ describe('voice', () => {
     expect(res.body.code).toBe('UNAVAILABLE');
   });
 
-  it('gives members a microphone-only token for the room channel', async () => {
+  it('gives members a microphone-only token for the channel of the area they are in', async () => {
     t = await startTestApp(LIVEKIT);
+    const url = await t.listen();
     const ana = await named('ana@example.com', 'Ana');
     const binh = await named('binh@example.com', 'Bình');
     expect((await as(ana).get('/voice').expect(200)).body).toEqual({ enabled: true });
     await request(t.app).post('/rooms/main/voice-token').expect(401);
+    // Not in the room (no realtime connection): no token.
+    await as(ana).post('/rooms/main/voice-token').expect(403);
 
+    const inMain = await enter(url, ana);
+    expect(inMain.welcome?.area).toBe('courtyard');
     const res = await as(ana).post('/rooms/main/voice-token').expect(200);
-    expect(res.body).toMatchObject({ url: LIVEKIT.LIVEKIT_URL, room: 'playground-main' });
+    expect(res.body).toMatchObject({
+      url: LIVEKIT.LIVEKIT_URL,
+      room: 'playground-main.courtyard',
+      area: 'courtyard',
+    });
     const { payload } = await jwtVerify(
       res.body.token,
       new TextEncoder().encode(LIVEKIT.LIVEKIT_API_SECRET),
@@ -69,7 +104,7 @@ describe('voice', () => {
       sub: ana.user.id,
       name: 'Ana',
       video: {
-        room: 'playground-main',
+        room: 'playground-main.courtyard',
         roomJoin: true,
         canPublish: true,
         canSubscribe: true,
@@ -84,10 +119,13 @@ describe('voice', () => {
     await as(binh).post('/rooms/team/voice-token').expect(403);
     await as(binh).post('/rooms/nope/voice-token').expect(404);
     await as(binh).post('/rooms/team/join', { password: 'secret' }).expect(200);
+    // In the team room's tea clearing: that area's channel.
+    const inTeam = await enter(url, binh, 'team', { x: -12, z: -24 });
+    expect(inTeam.welcome?.area).toBe('tea');
     const team = await as(binh).post('/rooms/team/voice-token').expect(200);
     expect(decodeJwt(team.body.token)).toMatchObject({
       sub: binh.user.id,
-      video: { room: 'playground-team' },
+      video: { room: 'playground-team.tea' },
     });
   });
 

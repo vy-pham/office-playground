@@ -1,14 +1,29 @@
 import { CHAT_MAX_LENGTH } from '@playground/shared';
-import { type FormEvent, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { type FormEvent, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Glass } from '../../components/ui';
 import { useLocale, useT } from '../../i18n';
-import { say, setChatOpen, usePresence } from './presence';
+import type { MessageKey } from '../../i18n/messages';
+import {
+  say,
+  setChatChannel,
+  setChatOpen,
+  setShowRoomChat,
+  usePresence,
+  visibleChat,
+} from './presence';
 
-/** Area chat. Enter opens it and focuses the box; Enter sends; Esc goes back to walking. */
+/**
+ * Chat: this area's lines, plus room-wide ones unless switched off. A select picks where
+ * the next line goes. Enter opens it and focuses the box; Enter sends; Esc goes back to walking. */
 export function ChatPanel() {
   const t = useT();
   const locale = useLocale((s) => s.locale);
-  const chat = usePresence((s) => s.chat);
+  const all = usePresence((s) => s.chat);
+  const showRoomChat = usePresence((s) => s.showRoomChat);
+  const chat = useMemo(() => visibleChat({ chat: all, showRoomChat }), [all, showRoomChat]);
+  const channel = usePresence((s) => (s.showRoomChat ? s.chatChannel : 'area'));
+  const area = usePresence((s) => s.area);
+  const areaName = (a: string) => t(`area.${a}` as MessageKey);
   const selfId = usePresence((s) => s.selfId);
   const online = usePresence((s) => s.status === 'online');
   const slowDown = usePresence((s) => s.slowDown);
@@ -43,8 +58,19 @@ export function ChatPanel() {
 
   return (
     <Glass className="pointer-events-auto flex max-h-[45vh] w-full animate-rise flex-col overflow-hidden sm:w-96">
-      <div className="flex items-center justify-between px-4 pt-3 pb-1">
-        <h2 className="font-semibold text-sm">{t('chat.title')}</h2>
+      <div className="flex items-center gap-2 px-4 pt-3 pb-1">
+        <h2 className="truncate font-semibold text-sm">
+          {t('chat.title')} · {areaName(area)}
+        </h2>
+        <label className="ml-auto flex shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap text-muted-dark text-xs">
+          <input
+            type="checkbox"
+            checked={showRoomChat}
+            onChange={(e) => setShowRoomChat(e.target.checked)}
+            className="accent-moss"
+          />
+          {t('chat.showRoom')}
+        </label>
         <button
           type="button"
           className="rounded-full px-2 text-muted-dark text-sm hover:bg-ink/5 hover:text-ink"
@@ -58,6 +84,12 @@ export function ChatPanel() {
         {chat.map((m) => (
           <li key={m.id} className="break-words leading-snug">
             <span className="mr-1.5 text-muted-dark text-xs tabular-nums">{time(m.at)}</span>
+            {m.channel === 'room' && (
+              <span className="mr-1.5 rounded-full bg-lantern/20 px-1.5 py-px font-semibold text-[10px] text-ink/70">
+                {t('chat.roomTag')}
+                {m.area !== area && ` · ${areaName(m.area)}`}
+              </span>
+            )}
             <span className={m.from === selfId ? 'font-semibold text-moss' : 'font-semibold'}>
               {m.name}
             </span>
@@ -67,6 +99,18 @@ export function ChatPanel() {
       </ol>
       {slowDown && <p className="px-4 pb-1 text-lantern text-xs">{t('chat.slowDown')}</p>}
       <form onSubmit={submit} className="flex gap-2 border-ink/10 border-t p-2">
+        {showRoomChat && (
+          <select
+            value={channel}
+            onChange={(e) => setChatChannel(e.target.value === 'room' ? 'room' : 'area')}
+            aria-label={t('chat.channel')}
+            title={t('chat.channel')}
+            className="h-10 w-28 shrink-0 rounded-full border border-ink/10 bg-white/70 px-3 text-ink text-sm focus:border-ink/30 focus:outline-none"
+          >
+            <option value="area">{t('chat.toArea', { area: areaName(area) })}</option>
+            <option value="room">{t('chat.toRoom')}</option>
+          </select>
+        )}
         <input
           ref={inputRef}
           data-chat
@@ -77,8 +121,8 @@ export function ChatPanel() {
           }}
           maxLength={CHAT_MAX_LENGTH}
           disabled={!online}
-          placeholder={t('chat.placeholder')}
-          aria-label={t('chat.placeholder')}
+          placeholder={t(channel === 'room' ? 'chat.placeholderRoom' : 'chat.placeholder')}
+          aria-label={t(channel === 'room' ? 'chat.placeholderRoom' : 'chat.placeholder')}
           className="h-10 min-w-0 flex-1 rounded-full border border-ink/10 bg-white/70 px-4 text-ink placeholder:text-muted-dark/70 focus:border-ink/30 focus:outline-none disabled:opacity-50"
         />
         <button

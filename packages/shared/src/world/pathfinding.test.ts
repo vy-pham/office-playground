@@ -1,7 +1,7 @@
 import { performance } from 'node:perf_hooks';
 import { describe, expect, it } from 'vitest';
 import { type CollisionWorld, isFree, moveCircle, type Vec2 } from './collision';
-import { COURTYARD, COURTYARD_PROPS, COURTYARD_SPAWN, PLAYER_RADIUS } from './courtyard';
+import { AREA_PROPS, COURTYARD, COURTYARD_SPAWN, PLAYER_RADIUS } from './courtyard';
 import { buildNavGrid, findPath, lineIsClear, nearestWalkable } from './pathfinding';
 
 const grid = buildNavGrid(COURTYARD, PLAYER_RADIUS);
@@ -50,7 +50,7 @@ describe('findPath', () => {
   });
 
   it('reaches every gate', () => {
-    for (const g of COURTYARD_PROPS) {
+    for (const g of AREA_PROPS.courtyard) {
       if (g.kind !== 'gate' || g.id === 'main') continue;
       const path = findPath(grid, spawn, { x: g.x, z: g.z });
       expect(path, g.id).not.toBeNull();
