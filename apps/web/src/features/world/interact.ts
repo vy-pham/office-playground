@@ -9,12 +9,14 @@ import {
   inReach,
   interactableById,
   isDrink,
+  isTetThing,
   nearestInteractable,
   SEEDS,
 } from '@playground/shared';
 import { openFishing } from './fishingUi';
 import { goTo, player, route } from './input';
 import { animals, apples, act as send, standUp, sticks } from './presence';
+import { tetNow } from './tet';
 import { openGame, openUtil } from './utilUi';
 
 /** Sends an action; reading a board or the clock only opens a panel here. */
@@ -64,7 +66,9 @@ export const picked: { id: string | null } = { id: null };
 export function focusAt(p: { x: number; z: number }): Interactable | null {
   const wanted = picked.id ? thingById(picked.id) : undefined;
   if (wanted && inReach(p, wanted)) return wanted;
-  return nearestInteractable(p, dynamicThings());
+  // Out of season the Tết things are not there at all.
+  const tet = tetNow();
+  return nearestInteractable(p, dynamicThings(), (t) => !tet && isTetThing(t.kind));
 }
 
 /** What the local player can do with what is in their hands. */

@@ -81,6 +81,12 @@ export type Prop =
   | { kind: 'gametable'; x: number; z: number; game: GameKind }
   /** A work desk with its chair on the south side (you sit facing north, −z). */
   | { kind: 'desk'; x: number; z: number }
+  /**
+   * Tết only (hidden the rest of the year, so they take no room): a potted apricot (mai,
+   * hung with red envelopes) or peach (đào) tree, and the calligrapher (ông đồ) at the đình.
+   */
+  | { kind: 'tettree'; x: number; z: number; flower: 'mai' | 'dao' }
+  | { kind: 'ongdo'; x: number; z: number }
   /** The long shared table of the office, three chairs down each long side. */
   | { kind: 'focustable'; x: number; z: number }
   /** The meeting table, long side along z, four chairs down each side. */
@@ -256,6 +262,13 @@ const OFFICE_PROPS: Prop[] = [
   { kind: 'tree', x: 22.6, z: -12.6, variant: 2, scale: 1 },
 ];
 
+/** Tết in the courtyard: mai and đào either side of the way in, ông đồ by the đình. */
+const TET_PROPS: Prop[] = [
+  { kind: 'tettree', x: -4.3, z: 12.6, flower: 'mai' },
+  { kind: 'tettree', x: 4.3, z: 12.6, flower: 'dao' },
+  { kind: 'ongdo', x: -5.4, z: -9.6 },
+];
+
 const FIXTURES: Prop[] = [
   { kind: 'pond', x: 0, z: -4, w: 12, d: 7 },
   { kind: 'pavilion', x: 0, z: -13 },
@@ -320,7 +333,7 @@ const INNER_TREES = innerTrees(mulberry32(20261203));
 
 /** What stands in each area (gates, furniture, the trees inside the walls). */
 export const AREA_PROPS: Record<AreaId, readonly Prop[]> = {
-  courtyard: [...GATES, ...FIXTURES, ...INNER_TREES, OFFICE_GATE],
+  courtyard: [...GATES, ...FIXTURES, ...INNER_TREES, OFFICE_GATE, ...TET_PROPS],
   tea: TEA_PROPS,
   lake: LAKE_PROPS,
   games: GAMES_PROPS,
@@ -340,6 +353,7 @@ export const COURTYARD_PROPS: readonly Prop[] = [
   ...GAMES_PROPS,
   OFFICE_GATE,
   ...OFFICE_PROPS,
+  ...TET_PROPS,
 ];
 
 /**
@@ -562,6 +576,8 @@ function footprint(p: Prop): Obstacle[] {
       ];
     case 'floor':
     case 'carpet':
+    case 'tettree':
+    case 'ongdo':
       return [];
     case 'gametable': {
       // The bầu cua mat is the biggest; the duels are a low table with a cushion each side.

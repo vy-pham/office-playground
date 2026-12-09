@@ -7,6 +7,7 @@ import {
   type AreaId,
   type CatchView,
   CHAT_HISTORY,
+  CHU,
   type ChatChannel,
   type ChatMessage,
   CLOSE_CODES,
@@ -114,6 +115,11 @@ interface PresenceState {
   bagVersion: number;
   /** Today's fortune, just drawn (shown until closed). */
   fortune: { index: number; again: boolean; n: number } | null;
+  /** Tết: the red envelope just opened, or the word the calligrapher just wrote. */
+  tetCard:
+    | { kind: 'lixi'; points: number; n: number }
+    | { kind: 'word'; index: number; again: boolean; n: number }
+    | null;
   /** Changes whenever the room's notice board does. */
   notesVersion: number;
   /** Changes whenever someone takes, decorates or gives up a desk in the office. */
@@ -215,6 +221,7 @@ export const usePresence = create<PresenceState>(() => ({
   caught: null,
   bagVersion: 0,
   fortune: null,
+  tetCard: null,
   notesVersion: 0,
   desksVersion: 0,
 }));
@@ -548,6 +555,38 @@ function handle(msg: ServerMessage) {
             from: msg.id,
             name,
             text: `🎋 ${fortuneLevelName(FORTUNES[fortune.index]?.level ?? 'good', fishLocale())}`,
+            at: Date.now(),
+          });
+        }
+      }
+      if (msg.action === 'takeLixi' && msg.lixi !== undefined) {
+        const points = msg.lixi;
+        if (self) {
+          usePresence.setState((s) => ({
+            tetCard: { kind: 'lixi', points, n: (s.tetCard?.n ?? 0) + 1 },
+          }));
+        } else {
+          showBubble({
+            id: `lixi:${msg.id}:${Date.now()}`,
+            from: msg.id,
+            name: usePresence.getState().players[msg.id]?.name ?? '',
+            text: `🧧 +${points}`,
+            at: Date.now(),
+          });
+        }
+      }
+      if (msg.action === 'askWord' && msg.word) {
+        const word = msg.word;
+        if (self) {
+          usePresence.setState((s) => ({
+            tetCard: { kind: 'word', ...word, n: (s.tetCard?.n ?? 0) + 1 },
+          }));
+        } else {
+          showBubble({
+            id: `word:${msg.id}:${Date.now()}`,
+            from: msg.id,
+            name: usePresence.getState().players[msg.id]?.name ?? '',
+            text: `🖌️ ${CHU[word.index] ?? ''}`,
             at: Date.now(),
           });
         }

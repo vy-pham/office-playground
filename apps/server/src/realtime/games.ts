@@ -70,6 +70,14 @@ export class GameTables {
     return changed;
   }
 
+  /** Tết: a red envelope of play points, added to today's bầu cua points. */
+  gift(who: GameSeat, points: number): GameView[] {
+    return [...this.bauCua.values()].map((b) => {
+      b.gift(who, points);
+      return b.view();
+    });
+  }
+
   /** Bầu cua rounds move on with the clock. */
   tick(): GameView[] {
     const changed: GameView[] = [];
@@ -182,6 +190,10 @@ class BauCua {
     }
     w.name = who.name;
     return w;
+  }
+
+  gift(who: GameSeat, points: number) {
+    this.wallet(who).points += points;
   }
 
   bet(who: GameSeat, face: number, amount: number): ActionError | null {
