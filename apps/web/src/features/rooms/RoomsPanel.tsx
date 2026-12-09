@@ -50,7 +50,7 @@ export function RoomsPanel() {
       <h2 className="px-4 pt-3 pb-1 font-semibold text-sm">{t('rooms.title')}</h2>
       <ul className="min-h-0 flex-1 space-y-1 overflow-y-auto p-2 text-sm">
         <RoomRow
-          name={t('world.area.courtyard')}
+          name={t('rooms.main')}
           detail={t('rooms.open')}
           online={data?.mainOnline}
           here={current === MAIN_ROOM}

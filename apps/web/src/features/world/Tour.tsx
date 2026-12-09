@@ -1,9 +1,12 @@
+import { MAIN_ROOM } from '@playground/shared';
 import { useEffect, useRef } from 'react';
 import { create } from 'zustand';
 import { Glass } from '../../components/ui';
 import { useT } from '../../i18n';
 import type { MessageKey } from '../../i18n/messages';
 import { useSession } from '../../stores/session';
+import { useRoomsUi } from '../rooms/RoomsPanel';
+import { useRoute } from '../rooms/route';
 import { player } from './input';
 import { usePresence } from './presence';
 import { useUtilUi } from './utilUi';
@@ -14,10 +17,23 @@ import { useUtilUi } from './utilUi';
  * done or skipped, it does not come back unless asked for again from the shortcuts panel.
  */
 
-const STEPS = ['welcome', 'move', 'use', 'chat', 'react', 'map', 'status'] as const;
+const STEPS = [
+  'welcome',
+  'move',
+  'use',
+  'chat',
+  'react',
+  'map',
+  'rooms',
+  'invite',
+  'status',
+] as const;
 type Step = (typeof STEPS)[number];
 
 const storageKey = (userId: string) => `playground.tour.${userId}`;
+/** Stored once the tour is done. `done` was the first version, before the rooms steps. */
+const SEEN = 'v2';
+const OLD_SEEN = 'done';
 
 export const useTour = create<{ step: number | null }>(() => ({ step: null }));
 
@@ -28,7 +44,7 @@ export function restartTour() {
 
 function finish() {
   const id = useSession.getState().user?.id;
-  if (id) localStorage.setItem(storageKey(id), 'done');
+  if (id) localStorage.setItem(storageKey(id), SEEN);
   useTour.setState({ step: null });
 }
 
@@ -53,7 +69,9 @@ function useAutoAdvance(step: Step | null) {
         (step === 'use' && (!!player.emote || !!player.seat || !!player.holding)) ||
         (step === 'chat' && p.chatOpen) ||
         (step === 'react' && !!selfId && !!p.reactions[selfId]) ||
-        (step === 'map' && useUtilUi.getState().map);
+        (step === 'map' && useUtilUi.getState().map) ||
+        (step === 'rooms' && useRoomsUi.getState().open === 'rooms') ||
+        (step === 'invite' && useRoomsUi.getState().open === 'share');
       if (done) {
         clearInterval(timer);
         // A beat to see it worked before the next card.
@@ -76,12 +94,16 @@ export function Tour() {
   // First visit (on this device): start once the world is up.
   useEffect(() => {
     if (!userId || !online) return;
-    if (localStorage.getItem(storageKey(userId)) !== 'done' && useTour.getState().step === null) {
-      const timer = setTimeout(() => useTour.setState({ step: 0 }), 1200);
+    const seen = localStorage.getItem(storageKey(userId));
+    if (seen !== SEEN && useTour.getState().step === null) {
+      // Those who saw the first version only get the steps added since.
+      const from = seen === OLD_SEEN ? STEPS.indexOf('rooms') : 0;
+      const timer = setTimeout(() => useTour.setState({ step: from }), 1200);
       return () => clearTimeout(timer);
     }
   }, [userId, online]);
   const step = index === null ? null : (STEPS[index] ?? null);
+  const inMain = useRoute((s) => s.room) === MAIN_ROOM;
   useAutoAdvance(step);
   useEffect(() => {
     if (index !== null && index >= STEPS.length) finish();
@@ -92,7 +114,8 @@ export function Tour() {
   const body = t(
     `tour.${step}.body${touch && (step === 'move' || step === 'use') ? 'Touch' : ''}` as MessageKey,
   );
-  const tryIt = step !== 'welcome' && step !== 'status';
+  // Inviting needs a private room: from the main one it is only explained.
+  const tryIt = step !== 'welcome' && step !== 'status' && !(step === 'invite' && inMain);
   return (
     <Glass
       className="pointer-events-auto w-full max-w-md animate-rise p-4"

@@ -108,12 +108,15 @@ export function Hud({
               type="button"
               aria-pressed={roomsUi === 'rooms'}
               onClick={() => toggleRoomsUi('rooms')}
-              className={`flex h-9 max-w-44 items-center gap-2 rounded-full px-3 font-semibold text-sm transition ${
+              className={`flex h-9 max-w-64 items-center gap-2 rounded-full px-3 font-semibold text-sm transition ${
                 roomsUi === 'rooms' ? 'bg-ink text-cream' : 'hover:bg-ink/5'
               }`}
             >
               <RoomsIcon />
-              <span className="truncate">{area}</span>
+              <span className="whitespace-nowrap">{t('rooms.switch')}</span>
+              <span className="hidden truncate font-normal opacity-70 sm:inline">
+                {room === MAIN_ROOM ? t('rooms.main') : room}
+              </span>
             </button>
             {room !== MAIN_ROOM && (
               <button
