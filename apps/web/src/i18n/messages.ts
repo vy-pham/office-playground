@@ -226,7 +226,9 @@ const vi = {
   'rooms.password': 'Mật khẩu',
   'rooms.passwordPlaceholder': 'Mật khẩu',
   'rooms.createButton': 'Tạo',
-  'rooms.share': 'Chia sẻ',
+  'rooms.share': 'Mời',
+  'rooms.switch': 'Đổi phòng',
+  'rooms.main': 'Phòng chung',
   'rooms.shareTitle': 'Mời vào phòng {id}',
   'rooms.shareHint': 'Ai có link này sẽ vào thẳng, không cần mật khẩu.',
   'rooms.copy': 'Sao chép',
@@ -237,7 +239,7 @@ const vi = {
   'rooms.missingTitle': 'Không tìm thấy phòng',
   'rooms.missing': 'Phòng {id} không tồn tại hoặc đã bị xoá.',
   'rooms.failedTitle': 'Chưa vào được phòng',
-  'rooms.backToMain': 'Về sân chính',
+  'rooms.backToMain': 'Về phòng chung',
   'rooms.gone': 'Phòng này đã bị xoá.',
   'error.ROOM_EXISTS': 'ID phòng này đã có người dùng.',
   'error.ROOM_LIMIT': 'Mỗi người tạo được tối đa 10 phòng.',
@@ -359,7 +361,14 @@ const vi = {
   'tour.react.title': '😊 Biểu cảm',
   'tour.react.body': 'Bấm R rồi chọn 1–6 để vẫy tay, vỗ tay, thả tim… với đồng nghiệp.',
   'tour.map.title': '🗺️ Bản đồ và các khu',
-  'tour.map.body': 'Bấm M để mở bản đồ. Đi qua các cổng để sang Hiên trà, Bên hồ sen và Sân chơi.',
+  'tour.map.body':
+    'Bấm M để mở bản đồ. Đi qua các cổng để sang Hiên trà, Bên hồ sen, Sân chơi và Văn phòng.',
+  'tour.rooms.title': '🚪 Phòng riêng cho nhóm',
+  'tour.rooms.body':
+    'Ngoài phòng chung, mỗi nhóm có thể có phòng riêng. Bấm nút "Đổi phòng" ở góc trên bên phải để xem các phòng và vào phòng khác. Muốn tạo phòng: nhập ID (ví dụ team-design) và mật khẩu ở cuối bảng rồi bấm Tạo.',
+  'tour.invite.title': '✉️ Mời người khác',
+  'tour.invite.body':
+    'Khi đang ở phòng riêng, bấm nút "Mời" cạnh nút Đổi phòng để lấy link mời và gửi cho đồng nghiệp: ai mở link sẽ vào thẳng, không cần mật khẩu. Hoặc bạn đưa họ ID phòng và mật khẩu.',
   'tour.status.title': '💻 Trạng thái',
   'tour.status.body':
     'Nút Trạng thái cho mọi người biết bạn đang làm việc, tập trung, họp hay nghỉ. Bấm ? bất cứ lúc nào để xem các phím tắt.',
@@ -779,7 +788,9 @@ const en: Record<MessageKey, string> = {
   'rooms.password': 'Password',
   'rooms.passwordPlaceholder': 'Password',
   'rooms.createButton': 'Create',
-  'rooms.share': 'Share',
+  'rooms.share': 'Invite',
+  'rooms.switch': 'Switch room',
+  'rooms.main': 'Main room',
   'rooms.shareTitle': 'Invite to {id}',
   'rooms.shareHint': 'Anyone with this link comes straight in, no password needed.',
   'rooms.copy': 'Copy',
@@ -790,7 +801,7 @@ const en: Record<MessageKey, string> = {
   'rooms.missingTitle': 'Room not found',
   'rooms.missing': 'Room {id} does not exist or was deleted.',
   'rooms.failedTitle': 'Could not enter the room',
-  'rooms.backToMain': 'Back to the main courtyard',
+  'rooms.backToMain': 'Back to the main room',
   'rooms.gone': 'This room was deleted.',
   'error.ROOM_EXISTS': 'That room id is taken.',
   'error.ROOM_LIMIT': 'You can own at most 10 rooms.',
@@ -913,7 +924,13 @@ const en: Record<MessageKey, string> = {
   'tour.react.body': 'Press R, then 1–6 to wave, clap, send a heart… to your colleagues.',
   'tour.map.title': '🗺️ Map and areas',
   'tour.map.body':
-    'Press M for the map. Walk through the gates to the Tea terrace, the Lotus lake and the Play yard.',
+    'Press M for the map. Walk through the gates to the Tea terrace, the Lotus lake, the Play yard and the Office.',
+  'tour.rooms.title': '🚪 Private rooms for teams',
+  'tour.rooms.body':
+    'Besides the main room, each team can have its own. Press "Switch room" at the top right to see the rooms and go to another one. To make one: type an id (e.g. team-design) and a password at the bottom, then Create.',
+  'tour.invite.title': '✉️ Inviting people',
+  'tour.invite.body':
+    'In a private room, press "Invite" next to Switch room to get an invite link and send it to colleagues: whoever opens it comes straight in, no password needed. Or give them the room id and password.',
   'tour.status.title': '💻 Status',
   'tour.status.body':
     "The Status button tells everyone whether you're working, focusing, in a meeting or on a break. Press ? any time for the shortcuts.",
