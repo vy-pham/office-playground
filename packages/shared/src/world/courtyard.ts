@@ -83,6 +83,12 @@ export type Prop =
   | { kind: 'desk'; x: number; z: number }
   /** The long shared table of the office, three chairs down each long side. */
   | { kind: 'focustable'; x: number; z: number }
+  /** The meeting table, long side along z, four chairs down each side. */
+  | { kind: 'meetingtable'; x: number; z: number }
+  /** A big wall screen facing south (+z): shows a shared screen during a meeting. */
+  | { kind: 'screen'; x: number; z: number; w: number }
+  /** A soft carpet (visual only). */
+  | { kind: 'carpet'; minX: number; maxX: number; minZ: number; maxZ: number }
   /** Wooden floorboards (visual only). */
   | { kind: 'floor'; minX: number; maxX: number; minZ: number; maxZ: number }
   | { kind: 'wall'; minX: number; maxX: number; z: number };
@@ -227,6 +233,12 @@ export const FOCUS_TABLE = { x: 32, z: 2.4 } as const;
 export const FOCUS_CHAIR_X = [-1, 0, 1] as const;
 export const FOCUS_CHAIR_Z = 0.95;
 
+/** The meeting room's table (south of the focus table), its screen at the north end. */
+export const MEETING_TABLE = { x: 32.5, z: 9.2 } as const;
+/** Its chairs: along z (how far from the middle), either side at this distance in x. */
+export const MEETING_CHAIR_Z = [-1.2, -0.4, 0.4, 1.2] as const;
+export const MEETING_CHAIR_X = 0.95;
+
 /** The office: desks on a wooden floor (focus table and meeting room to come). */
 const OFFICE_PROPS: Prop[] = [
   { kind: 'gate', id: 'back', x: OFFICE_AREA.minX - 0.3, z: OFFICE_GATE.z, rot: 90, width: 3.2 },
@@ -234,6 +246,9 @@ const OFFICE_PROPS: Prop[] = [
   ...DESK_SPOTS.map((d) => ({ kind: 'desk' as const, x: d.x, z: d.z })),
   { kind: 'floor', minX: 27.4, maxX: 36.6, minZ: 0, maxZ: 4.8 },
   { kind: 'focustable', x: FOCUS_TABLE.x, z: FOCUS_TABLE.z },
+  { kind: 'carpet', minX: 29, maxX: 36, minZ: 5.6, maxZ: 11.6 },
+  { kind: 'screen', x: MEETING_TABLE.x, z: 6.1, w: 3 },
+  { kind: 'meetingtable', x: MEETING_TABLE.x, z: MEETING_TABLE.z },
   { kind: 'bamboo', x: 24.6, z: -12.9 },
   { kind: 'bamboo', x: 39.2, z: -13.2 },
   { kind: 'bamboo', x: 24.4, z: 10.9 },
@@ -529,7 +544,24 @@ function footprint(p: Prop): Obstacle[] {
           })),
         ),
       ];
+    case 'meetingtable':
+      return [
+        { kind: 'box', minX: p.x - 0.6, maxX: p.x + 0.6, minZ: p.z - 1.7, maxZ: p.z + 1.7 },
+        ...MEETING_CHAIR_Z.flatMap((dz) =>
+          [-MEETING_CHAIR_X, MEETING_CHAIR_X].map((dx) => ({
+            kind: 'circle' as const,
+            x: p.x + dx,
+            z: p.z + dz,
+            r: 0.2,
+          })),
+        ),
+      ];
+    case 'screen':
+      return [
+        { kind: 'box', minX: p.x - p.w / 2, maxX: p.x + p.w / 2, minZ: p.z - 0.2, maxZ: p.z + 0.2 },
+      ];
     case 'floor':
+    case 'carpet':
       return [];
     case 'gametable': {
       // The bầu cua mat is the biggest; the duels are a low table with a cushion each side.

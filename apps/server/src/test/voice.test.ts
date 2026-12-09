@@ -127,6 +127,17 @@ describe('voice', () => {
       sub: binh.user.id,
       video: { room: 'playground-team.tea' },
     });
+
+    // In the office (meeting room): the screen may be shared too.
+    const inOffice = await enter(url, ana, 'team', { x: 26, z: -1 });
+    expect(inOffice.welcome?.area).toBe('office');
+    const office = await as(ana).post('/rooms/team/voice-token').expect(200);
+    expect(decodeJwt(office.body.token)).toMatchObject({
+      video: {
+        room: 'playground-team.office',
+        canPublishSources: ['microphone', 'screen_share', 'screen_share_audio'],
+      },
+    });
   });
 
   it('shows who is in voice to the room', async () => {

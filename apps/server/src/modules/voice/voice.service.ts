@@ -25,7 +25,8 @@ export const VOICE_TOKEN_TTL_SECONDS = 2 * 60 * 60;
 /**
  * Hands out LiveKit access tokens: you may join the voice channel of the area you are in,
  * in a room you may enter, with your user id as identity. Each area is its own LiveKit
- * room, so nobody hears across areas. Publishing is limited to the microphone.
+ * room, so nobody hears across areas. Publishing is limited to the microphone (and, in the
+ * office, a shared screen for the meeting room).
  */
 export class VoiceService {
   constructor(private readonly deps: VoiceDeps) {}
@@ -53,7 +54,9 @@ export class VoiceService {
         canSubscribe: true,
         canPublish: true,
         canPublishData: false,
-        canPublishSources: ['microphone'],
+        // The office has a meeting room: there you may also share your screen.
+        canPublishSources:
+          area === 'office' ? ['microphone', 'screen_share', 'screen_share_audio'] : ['microphone'],
         canUpdateOwnMetadata: false,
       },
     })

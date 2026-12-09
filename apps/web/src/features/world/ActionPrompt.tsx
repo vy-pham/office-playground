@@ -6,6 +6,7 @@ import {
   inReach,
   isDrink,
   isFocusSeat,
+  isMeetingSeat,
   TEA_TABLES,
   type TeapotView,
 } from '@playground/shared';
@@ -18,7 +19,9 @@ import { openDesk, useDesks } from './desks';
 import { clockLeft } from './focusTable';
 import { input, player, useWorldUi } from './input';
 import { actOnHeld, heldAction, interactWith, putDownDrink } from './interact';
+import { toggleBigScreen } from './meeting';
 import { act, standUp, usePresence } from './presence';
+import { joinVoice, shareScreen, stopSharing, useVoice } from './voice';
 
 type Key = 'F' | '1' | '2' | '3';
 interface Choice {
@@ -45,8 +48,12 @@ const secondsUntil = (at: number, now: number) => Math.max(1, Math.ceil((at - no
  * What you can do right now, as buttons with their keys: with the thing in reach (F for the
  * first action, 1–3 when there are several), with what is in your hands, or from a seat.
  */
-export function ActionPrompt() {
+export function ActionPrompt({ room }: { room: string }) {
   const t = useT();
+  const voiceOn = useVoice((s) => s.enabled);
+  const voiceState = useVoice((s) => s.state);
+  const sharing = useVoice((s) => s.sharing);
+  const shared = useVoice((s) => !!s.screen);
   const focus = useWorldUi((s) => s.focus);
   const seated = useWorldUi((s) => s.seated);
   const holding = useWorldUi((s) => s.holding);
@@ -79,6 +86,7 @@ export function ActionPrompt() {
         : undefined;
   const pot: TeapotView | undefined = table ? teapots[table.id] : undefined;
   const focusChair = focus?.kind === 'seat' && isFocusSeat(focus.id);
+  const meetingChair = focus?.kind === 'seat' && isMeetingSeat(focus.id);
   const pomodoro = usePresence((s) => s.focus);
   useTicking(seated && focusChair && !!pomodoro?.endsAt, 1000);
   const drink = isDrink(holding) ? cup : null;
@@ -151,7 +159,25 @@ export function ActionPrompt() {
   } else if (seated) {
     choices.push({ key: 'F', label: t('act.stand'), onClick: standUp });
     if (held) heldChoices(['1', '2']);
-    else if (focusChair && pomodoro?.endsAt) {
+    else if (meetingChair) {
+      title = t('meeting.room');
+      if (!voiceOn) note = t('meeting.noCall');
+      else if (voiceState === 'off' || voiceState === 'connecting') {
+        choices.push({
+          key: '1',
+          label: t('meeting.join'),
+          onClick: () => void joinVoice(room),
+          disabled: voiceState === 'connecting',
+        });
+      } else {
+        choices.push({
+          key: '1',
+          label: t(sharing ? 'meeting.stopShare' : 'meeting.share'),
+          onClick: () => void (sharing ? stopSharing() : shareScreen()),
+        });
+        if (shared) choices.push({ key: '2', label: t('meeting.big'), onClick: toggleBigScreen });
+      }
+    } else if (focusChair && pomodoro?.endsAt) {
       title = t(pomodoro.phase === 'break' ? 'focus.resting' : 'focus.focusing', {
         time: clockLeft(pomodoro.endsAt, now),
         n: pomodoro.round,
@@ -177,7 +203,9 @@ export function ActionPrompt() {
           : t('thing.desk')
         : focusChair
           ? t('focus.table')
-          : t(`thing.${focus.kind}` as MessageKey);
+          : meetingChair
+            ? t('meeting.room')
+            : t(`thing.${focus.kind}` as MessageKey);
     const actions = ACTIONS[focus.kind];
     const many = actions.length > 1;
     if (othersDesk) note = t('desk.onlyOwner');

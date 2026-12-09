@@ -508,6 +508,16 @@ const vi = {
   'focus.focusing': 'Tập trung · còn {time} · vòng {n}',
   'focus.resting': 'Giải lao · còn {time}',
   'focus.idle': 'Ngồi vào để cùng tập trung 25 phút, nghỉ 5 phút',
+  'meeting.room': 'Phòng họp',
+  'meeting.noCall': 'Đang họp',
+  'meeting.join': 'Vào cuộc gọi',
+  'meeting.share': 'Chia sẻ màn hình',
+  'meeting.stopShare': 'Dừng chia sẻ',
+  'meeting.big': 'Xem lớn',
+  'meeting.small': 'Thu nhỏ',
+  'meeting.shares': '{name} đang chia sẻ màn hình',
+  'meeting.youShare': 'Bạn đang chia sẻ màn hình',
+  'voice.shareFailed': 'Không chia sẻ được màn hình.',
 } satisfies Record<string, string>;
 
 export type MessageKey = keyof typeof vi;
@@ -1021,6 +1031,16 @@ const en: Record<MessageKey, string> = {
   'focus.focusing': 'Focus · {time} left · round {n}',
   'focus.resting': 'Break · {time} left',
   'focus.idle': 'Sit down to focus together: 25 minutes, then a 5-minute break',
+  'meeting.room': 'Meeting room',
+  'meeting.noCall': 'In a meeting',
+  'meeting.join': 'Join the call',
+  'meeting.share': 'Share screen',
+  'meeting.stopShare': 'Stop sharing',
+  'meeting.big': 'Watch big',
+  'meeting.small': 'Shrink',
+  'meeting.shares': '{name} is sharing their screen',
+  'meeting.youShare': 'You are sharing your screen',
+  'voice.shareFailed': 'Could not share the screen.',
 };
 
 export const MESSAGES: Record<Locale, Record<MessageKey, string>> = { vi, en };
