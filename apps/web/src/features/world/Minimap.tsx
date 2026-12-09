@@ -6,9 +6,10 @@ import {
   COURTYARD_PATHS,
   COURTYARD_PLAZA,
   COURTYARD_PROPS,
-  COURTYARD_YARD,
+  GAMES_AREA,
   GARDEN_BOUNDS,
   LAKE_AREA,
+  OFFICE_AREA,
   PROP_OBSTACLES,
   TEA_AREA,
   type Vec2,
@@ -56,13 +57,13 @@ function goToward(p: Vec2) {
 /** The ground, drawn once: forest, the three areas, paths, water and what stands about. */
 function drawGround(
   ctx: CanvasRenderingContext2D,
-  labels: Record<'yard' | 'tea' | 'lake', string>,
+  labels: Record<'yard' | 'tea' | 'lake' | 'games' | 'office', string>,
   here: AreaId,
 ) {
   ctx.fillStyle = '#6f8a5c';
   ctx.fillRect(0, 0, W, H);
   ctx.fillStyle = WORLD.grass;
-  for (const a of [COURTYARD_YARD, TEA_AREA, LAKE_AREA]) {
+  for (const a of Object.values(AREA_BOUNDS)) {
     ctx.fillRect(px(a.minX), py(a.minZ), (a.maxX - a.minX) * SCALE, (a.maxZ - a.minZ) * SCALE);
   }
   ctx.fillStyle = WORLD.stone;
@@ -105,6 +106,8 @@ function drawGround(
   label(labels.yard, 0, 8);
   label(labels.tea, (TEA_AREA.minX + TEA_AREA.maxX) / 2, TEA_AREA.minZ + 2.5);
   label(labels.lake, (LAKE_AREA.minX + LAKE_AREA.maxX) / 2, LAKE_AREA.maxZ - 1.5);
+  label(labels.games, (GAMES_AREA.minX + GAMES_AREA.maxX) / 2, GAMES_AREA.minZ + 2.5);
+  label(labels.office, (OFFICE_AREA.minX + OFFICE_AREA.maxX) / 2, OFFICE_AREA.maxZ - 1.5);
   // The other areas are greyed out: you only see who is where you are.
   ctx.fillStyle = 'rgba(40, 46, 42, 0.35)';
   for (const [id, a] of Object.entries(AREA_BOUNDS)) {
@@ -122,14 +125,16 @@ export function Minimap() {
   const yard = t('map.courtyard');
   const tea = t('map.tea');
   const lake = t('map.lake');
+  const games = t('map.games');
+  const office = t('map.office');
   const area = usePresence((s) => s.area);
 
   useEffect(() => {
     const ctx = ground.current?.getContext('2d');
     if (!open || !ctx) return;
     ctx.clearRect(0, 0, W, H);
-    drawGround(ctx, { yard, tea, lake }, area);
-  }, [open, yard, tea, lake, area]);
+    drawGround(ctx, { yard, tea, lake, games, office }, area);
+  }, [open, yard, tea, lake, games, office, area]);
 
   useEffect(() => {
     if (!open) return;

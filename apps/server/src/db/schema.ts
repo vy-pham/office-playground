@@ -1,4 +1,4 @@
-import type { Character } from '@playground/shared';
+import type { Character, DeskDecor } from '@playground/shared';
 import { sql } from 'drizzle-orm';
 import {
   index,
@@ -8,6 +8,7 @@ import {
   primaryKey,
   text,
   timestamp,
+  uniqueIndex,
   uuid,
 } from 'drizzle-orm/pg-core';
 
@@ -157,4 +158,22 @@ export const pushTokens = pgTable(
     updatedAt: timestamptz('updated_at').notNull().defaultNow(),
   },
   (t) => [index('push_tokens_user_idx').on(t.userId)],
+);
+
+/** Desks people have taken in a room's office; one desk per person per room. */
+export const desks = pgTable(
+  'desks',
+  {
+    roomId: text('room_id').notNull(),
+    deskId: text('desk_id').notNull(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    decor: jsonb('decor').$type<DeskDecor[]>().notNull().default([]),
+    claimedAt: timestamptz('claimed_at').notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.roomId, t.deskId] }),
+    uniqueIndex('desks_room_user_idx').on(t.roomId, t.userId),
+  ],
 );

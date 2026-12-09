@@ -9,6 +9,7 @@ import {
   CLOSE_CODES,
   COFFEE_BARS,
   DEFAULT_CHARACTER,
+  DESK_CHAIRS,
   FISHING_SPOTS,
   type Interactable,
   LANTERNS,
@@ -726,5 +727,49 @@ describe('areas', () => {
     a.send({ t: 'act', id: (LANTERNS[0] as Interactable).id, action: 'toggle' });
     await pause(300);
     expect(a.has('lantern')).toBe(false);
+  });
+
+  it('takes a desk you sit at; then only you sit there, and you can decorate or give it up', async () => {
+    const auth = (r: request.Test, who: AuthResponse) =>
+      r.set('authorization', `Bearer ${who.accessToken}`);
+    const chair = DESK_CHAIRS[2] as SeatSpot;
+    const stand = seatPose(chair, chair).stand;
+    const a = await connect(ana, at(stand));
+    expect((await a.next('welcome')).area).toBe('office');
+    const b = await connect(binh, at({ x: stand.x + 0.6, z: stand.z }));
+    await b.next('welcome');
+
+    // Not sitting there yet: no.
+    await auth(request(t.app).put('/rooms/main/desks/desk:2'), ana).expect(403);
+    a.send({ t: 'act', id: chair.id, action: 'sit' });
+    expect((await a.next('update')).player.seat).toBe(chair.id);
+    const claimed = await auth(request(t.app).put('/rooms/main/desks/desk:2'), ana).expect(200);
+    expect(claimed.body.desks).toMatchObject([{ id: 'desk:2', ownerName: 'Ana', decor: [] }]);
+    await b.next('desks');
+
+    await auth(request(t.app).put('/rooms/main/desks/desk:2/decor'), ana)
+      .send({ decor: ['plant', 'mug'] })
+      .expect(200);
+    await auth(request(t.app).put('/rooms/main/desks/desk:2/decor'), ana)
+      .send({ decor: ['plant', 'plant'] })
+      .expect(400);
+    await auth(request(t.app).put('/rooms/main/desks/desk:2/decor'), binh)
+      .send({ decor: ['mug'] })
+      .expect(403);
+    await auth(request(t.app).put('/rooms/main/desks/desk:99'), ana).expect(400);
+
+    // Ana gets up; Bình may not sit at her desk.
+    a.send({ t: 'stand' });
+    await b.next('update');
+    await pause();
+    b.send({ t: 'act', id: chair.id, action: 'sit' });
+    expect((await b.next('error')).code).toBe('DESK_TAKEN');
+
+    await auth(request(t.app).delete('/rooms/main/desks/desk:2'), binh).expect(403);
+    const freed = await auth(request(t.app).delete('/rooms/main/desks/desk:2'), ana).expect(200);
+    expect(freed.body.desks).toEqual([]);
+    await pause();
+    b.send({ t: 'act', id: chair.id, action: 'sit' });
+    expect((await b.next('update')).player.seat).toBe(chair.id);
   });
 });

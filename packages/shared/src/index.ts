@@ -1,5 +1,6 @@
 export * from './auth';
 export * from './character';
+export * from './desks';
 export * from './errors';
 export * from './fortunes';
 export * from './games';

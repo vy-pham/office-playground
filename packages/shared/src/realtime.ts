@@ -207,6 +207,8 @@ export type ActionError =
   | 'GOT_AWAY'
   /** The bag is full: let some go first. */
   | 'BAG_FULL'
+  /** Someone else's desk: only its owner sits there. */
+  | 'DESK_TAKEN'
   /** The fish in that tank were fed a moment ago. */
   | 'FED'
   /** Game tables: wait for your turn; that move is not allowed; out of points; too late to bet. */
@@ -241,6 +243,8 @@ export type ServerMessage =
   | { t: 'feeds'; feeds: FeedView[] }
   /** The notice board changed: fetch the notes again. */
   | { t: 'notes' }
+  /** Someone took, decorated or gave up a desk in the office: fetch the desks again. */
+  | { t: 'desks' }
   /** A pot was brewed, poured from, emptied or cleared away. */
   | { t: 'teapot'; table: string; pot: TeapotView | null }
   /** A game table changed (a move, someone sat down, the dice). */

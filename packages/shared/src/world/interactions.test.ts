@@ -13,8 +13,11 @@ import {
   appleThing,
   approachPoint,
   COFFEE_BARS,
+  DESK_CHAIRS,
+  deskOfSeat,
   FISH_FOOD_SACKS,
   inReach,
+  interactableById,
   LANTERNS,
   NESTS,
   nearestInteractable,
@@ -139,5 +142,21 @@ describe('interactions', () => {
     const apple = appleThing({ id: 'apple:1', tree: tree.id, x: near.x + 0.3, z: near.z });
     expect(nearestInteractable(near, [apple])?.id).toBe('apple:1');
     expect(nearestInteractable({ x: 0, z: 12 })).toBeNull();
+  });
+});
+
+describe('desks', () => {
+  it('every desk has a chair you sit on facing the desk, and get up clear of it', () => {
+    const world = AREA_WORLDS.office;
+    expect(DESK_CHAIRS).toHaveLength(8);
+    for (const chair of DESK_CHAIRS) {
+      expect(areaAt(chair)).toBe('office');
+      expect(deskOfSeat(chair.id)).toBe(`desk:${chair.id.slice(6)}`);
+      const pose = seatPose(chair, { x: chair.x, z: chair.z + 3 });
+      expect(pose.facing).toBeCloseTo(Math.PI);
+      expect(isFree(pose.stand, PLAYER_RADIUS, world)).toBe(true);
+      expect(interactableById(chair.id)).toBe(chair);
+    }
+    expect(deskOfSeat('seat:0:1')).toBeNull();
   });
 });

@@ -18,6 +18,8 @@ import { RoomsPanel, SharePanel, toggleRoomsUi, useRoomsUi } from '../rooms/Room
 import { navigate } from '../rooms/route';
 import { ActionPrompt, Toast } from './ActionPrompt';
 import { ChatPanel, useChatHotkey } from './ChatPanel';
+import { DeskPanel } from './DeskPanel';
+import { useDesksSync } from './desks';
 import { CatchCard, FishingPanel } from './FishingPanel';
 import { toggleFishing, useFishingUi } from './fishingUi';
 import { GamePanel } from './GamePanel';
@@ -77,6 +79,7 @@ export function Hud({
   useUtilHotkeys();
   useReactionHotkeys();
   useNotesSync(room);
+  useDesksSync(room);
   useEffect(() => bindSound(), []);
   useVoiceHotkey(room);
   // Where you are: the area, and which room (other than the main one).
@@ -161,6 +164,7 @@ export function Hud({
         <FishingPanel />
         <UtilityPanel room={room} selfName={user.displayName ?? ''} />
         <GamePanel />
+        <DeskPanel room={room} />
         {(chatOpen || peopleOpen) && (
           <div className="flex w-full flex-col items-stretch gap-3 sm:flex-row sm:items-end sm:justify-between">
             <div>{chatOpen && <ChatPanel />}</div>

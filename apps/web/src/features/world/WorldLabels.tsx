@@ -2,6 +2,7 @@ import {
   AREA_PROPS,
   type AreaId,
   areaAt,
+  DESK_CHAIRS,
   GAME_TABLES,
   GATE_INFO,
   REACTION_EMOJI,
@@ -15,6 +16,7 @@ import { useEffect, useState } from 'react';
 import { useT } from '../../i18n';
 import type { MessageKey } from '../../i18n/messages';
 import { useSession } from '../../stores/session';
+import { useDesks } from './desks';
 import { WorldLabel } from './labels';
 import { type Bubble, usePresence } from './presence';
 import { STATUS_EMOJI } from './StatusPanel';
@@ -50,6 +52,7 @@ export function WorldLabels({ selfName, area }: { selfName: string; area: AreaId
       {GAME_TABLES.filter((table) => areaAt(table) === area).map((table) => (
         <GameLabel key={table.id} id={table.id} x={table.x} z={table.z} />
       ))}
+      {area === 'office' && <DeskLabels />}
       {Object.values(players).map((p) => (
         <WorldLabel key={p.id} id={`p:${p.id}`}>
           <NameTag
@@ -187,5 +190,25 @@ function NameTag({
         )}
       </div>
     </div>
+  );
+}
+
+/** The owner's name over each desk that has been taken. */
+function DeskLabels() {
+  const desks = useDesks((s) => s.desks);
+  return (
+    <>
+      {Object.values(desks).map((d) => {
+        const chair = DESK_CHAIRS[Number(d.id.slice(5))];
+        if (!chair) return null;
+        return (
+          <WorldLabel key={d.id} id={d.id} position={[chair.x, 1.0, chair.z - 1.2]}>
+            <div className="whitespace-nowrap rounded-md bg-[#c9a55a] px-2 py-0.5 font-semibold text-[#2a2622] text-xs shadow">
+              {d.ownerName}
+            </div>
+          </WorldLabel>
+        );
+      })}
+    </>
   );
 }

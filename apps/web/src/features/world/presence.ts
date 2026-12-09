@@ -113,6 +113,8 @@ interface PresenceState {
   fortune: { index: number; again: boolean; n: number } | null;
   /** Changes whenever the room's notice board does. */
   notesVersion: number;
+  /** Changes whenever someone takes, decorates or gives up a desk in the office. */
+  desksVersion: number;
 }
 
 export type ToastKey =
@@ -210,6 +212,7 @@ export const usePresence = create<PresenceState>(() => ({
   bagVersion: 0,
   fortune: null,
   notesVersion: 0,
+  desksVersion: 0,
 }));
 
 /** When each patch of seed was scattered (s), so it can fade in. */
@@ -607,6 +610,9 @@ function handle(msg: ServerMessage) {
       return;
     case 'notes':
       usePresence.setState((s) => ({ notesVersion: s.notesVersion + 1 }));
+      return;
+    case 'desks':
+      usePresence.setState((s) => ({ desksVersion: s.desksVersion + 1 }));
       return;
     case 'lantern':
       lanterns.set(msg.id, msg.lit);

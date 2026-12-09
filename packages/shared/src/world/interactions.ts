@@ -1,6 +1,6 @@
 import type { GameKind } from '../games';
 import type { Vec2 } from './collision';
-import { COURTYARD_PROPS, COURTYARD_YARD, type Prop } from './courtyard';
+import { COURTYARD_PROPS, COURTYARD_YARD, DESK_CHAIR_OFFSET, type Prop } from './courtyard';
 
 /**
  * Things in the courtyard you can use, derived from the layout so they always sit where the
@@ -179,6 +179,27 @@ export const SEATS: SeatSpot[] = BENCHES.flatMap((b, bench) => {
   }));
 });
 
+/**
+ * The chair at each desk in the office (`desk:<n>` is the desk, `chair:<n>` its chair).
+ * You sit facing the desk. Who owns a desk is kept by the server (see desks.ts).
+ */
+export const DESK_CHAIRS: SeatSpot[] = COURTYARD_PROPS.flatMap((p) =>
+  p.kind === 'desk' ? [p] : [],
+).map((d, i) => ({
+  id: `chair:${i}`,
+  kind: 'seat' as const,
+  x: d.x,
+  z: d.z + DESK_CHAIR_OFFSET,
+  r: 0,
+  bench: -1,
+  normal: { x: 0, z: -1 },
+  fixed: true,
+}));
+
+/** The desk a chair belongs to (`chair:3` → `desk:3`), or null for other seats. */
+export const deskOfSeat = (seat: string | null | undefined) =>
+  seat?.startsWith('chair:') ? `desk:${seat.slice(6)}` : null;
+
 export const LANTERNS: Interactable[] = COURTYARD_PROPS.flatMap((p) =>
   p.kind === 'lantern' ? [p] : [],
 ).map((p, i) => ({ id: `lantern:${i}`, kind: 'lantern' as const, x: p.x, z: p.z, r: 0 }));
@@ -286,6 +307,7 @@ export const FISHING_SPOTS: FishingSpot[] = COURTYARD_PROPS.flatMap((p) =>
 /** Every thing that stays put, across the garden. */
 export const STATIC_THINGS: readonly Interactable[] = [
   ...SEATS,
+  ...DESK_CHAIRS,
   ...LANTERNS,
   ...TREES,
   ...NESTS,

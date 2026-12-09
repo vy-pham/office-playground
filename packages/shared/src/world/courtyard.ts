@@ -13,7 +13,7 @@ import type { Bounds, CollisionWorld, Obstacle, Vec2 } from './collision';
  * `back` is the way out of the tea clearing and the lake shore, back to the courtyard.
  * Gate ids are unique within an area, not across the garden.
  */
-export type GateId = 'tea' | 'study' | 'lotus' | 'main' | 'back';
+export type GateId = 'tea' | 'study' | 'lotus' | 'office' | 'main' | 'back';
 
 /**
  * The garden is three separate areas: the courtyard, the tea clearing and the lake shore.
@@ -21,7 +21,7 @@ export type GateId = 'tea' | 'study' | 'lotus' | 'main' | 'back';
  * through a gate takes you to the next area. They share one coordinate frame so that
  * everything keeps its place (and its id), but you never see or reach across.
  */
-export const AREA_IDS = ['courtyard', 'tea', 'lake', 'games'] as const;
+export const AREA_IDS = ['courtyard', 'tea', 'lake', 'games', 'office'] as const;
 export type AreaId = (typeof AREA_IDS)[number];
 
 export type Prop =
@@ -79,6 +79,10 @@ export type Prop =
   | { kind: 'breadbag'; x: number; z: number }
   /** A low table with a folk game on it (play yard). */
   | { kind: 'gametable'; x: number; z: number; game: GameKind }
+  /** A work desk with its chair on the south side (you sit facing north, −z). */
+  | { kind: 'desk'; x: number; z: number }
+  /** Wooden floorboards (visual only). */
+  | { kind: 'floor'; minX: number; maxX: number; minZ: number; maxZ: number }
   | { kind: 'wall'; minX: number; maxX: number; z: number };
 
 /** A walkable strip of paving, from `a` to `b`. Visual only. */
@@ -103,11 +107,15 @@ export const LAKE_AREA: Bounds = { minX: -38, maxX: -21.5, minZ: -12, maxZ: 10 }
 /** The play yard behind the east gate (once the study): folk games at low tables. */
 export const GAMES_AREA: Bounds = { minX: 3, maxX: 20, minZ: -33, maxZ: -21.5 };
 
+/** The office east of the yard: desks, and room for focus and meetings. */
+export const OFFICE_AREA: Bounds = { minX: 21.5, maxX: 40, minZ: -14, maxZ: 12 };
+
 export const AREA_BOUNDS: Record<AreaId, Bounds> = {
   courtyard: YARD,
   tea: TEA_AREA,
   lake: LAKE_AREA,
   games: GAMES_AREA,
+  office: OFFICE_AREA,
 };
 
 /** The area a point lies in (null outside all of them). */
@@ -122,7 +130,7 @@ export function areaAt(p: Vec2): AreaId | null {
 /** Around all the areas (for the map of the whole garden). */
 export const GARDEN_BOUNDS: Bounds = {
   minX: LAKE_AREA.minX,
-  maxX: YARD.maxX,
+  maxX: OFFICE_AREA.maxX,
   minZ: TEA_AREA.minZ,
   maxZ: YARD.maxZ,
 };
@@ -135,6 +143,9 @@ const GATES: GateProp[] = [
   { kind: 'gate', id: 'lotus', x: -20.3, z: -1, rot: 90, width: 3.2 },
   { kind: 'gate', id: 'main', x: 0, z: 19.5, rot: 0, width: 5 },
 ];
+
+/** Added after the others so that ids of things (positions in the list) stay put. */
+const OFFICE_GATE: GateProp = { kind: 'gate', id: 'office', x: 20.3, z: -1, rot: 90, width: 3.2 };
 
 const TEA_GATE = GATES.find((g) => g.id === 'tea') as GateProp;
 const LOTUS_GATE = GATES.find((g) => g.id === 'lotus') as GateProp;
@@ -203,6 +214,23 @@ const GAMES_PROPS: Prop[] = [
   { kind: 'bench', x: 19.1, z: -27.8, rot: 90 },
 ];
 
+/** Personal desks: two rows of four, each with its chair on the south side. */
+export const DESK_SPOTS: ReadonlyArray<{ x: number; z: number }> = [-10.5, -6].flatMap((z) =>
+  [27, 30.5, 34, 37.5].map((x) => ({ x, z })),
+);
+
+/** The office: desks on a wooden floor (focus table and meeting room to come). */
+const OFFICE_PROPS: Prop[] = [
+  { kind: 'gate', id: 'back', x: OFFICE_AREA.minX - 0.3, z: OFFICE_GATE.z, rot: 90, width: 3.2 },
+  { kind: 'floor', minX: 25, maxX: 39.6, minZ: -12.6, maxZ: -4.2 },
+  ...DESK_SPOTS.map((d) => ({ kind: 'desk' as const, x: d.x, z: d.z })),
+  { kind: 'bamboo', x: 24.6, z: -12.9 },
+  { kind: 'bamboo', x: 39.2, z: -13.2 },
+  { kind: 'bamboo', x: 24.4, z: 10.9 },
+  { kind: 'tree', x: 39, z: 11, variant: 1, scale: 1.1 },
+  { kind: 'tree', x: 22.6, z: -12.6, variant: 2, scale: 1 },
+];
+
 const FIXTURES: Prop[] = [
   { kind: 'pond', x: 0, z: -4, w: 12, d: 7 },
   { kind: 'pavilion', x: 0, z: -13 },
@@ -267,10 +295,11 @@ const INNER_TREES = innerTrees(mulberry32(20261203));
 
 /** What stands in each area (gates, furniture, the trees inside the walls). */
 export const AREA_PROPS: Record<AreaId, readonly Prop[]> = {
-  courtyard: [...GATES, ...FIXTURES, ...INNER_TREES],
+  courtyard: [...GATES, ...FIXTURES, ...INNER_TREES, OFFICE_GATE],
   tea: TEA_PROPS,
   lake: LAKE_PROPS,
   games: GAMES_PROPS,
+  office: OFFICE_PROPS,
 };
 
 /**
@@ -284,6 +313,8 @@ export const COURTYARD_PROPS: readonly Prop[] = [
   ...LAKE_PROPS,
   ...INNER_TREES,
   ...GAMES_PROPS,
+  OFFICE_GATE,
+  ...OFFICE_PROPS,
 ];
 
 /**
@@ -324,6 +355,7 @@ export const AREA_SCENERY: Record<AreaId, readonly Prop[]> = {
   tea: forest('tea', 20261210, 170),
   lake: forest('lake', 20261211, 190),
   games: forest('games', 20261212, 170),
+  office: forest('office', 20261213, 230),
 };
 
 /** Paving in each area, running on out through its gates into the forest. */
@@ -334,12 +366,17 @@ export const AREA_PATHS: Record<AreaId, readonly Path[]> = {
     { a: { x: -9, z: -11 }, b: { x: -12, z: -19.5 }, width: 2.4 },
     { a: { x: 9, z: -11 }, b: { x: 12, z: -19.5 }, width: 2.4 },
     { a: { x: TEA_GATE.x, z: -19.5 }, b: { x: TEA_GATE.x, z: -24 }, width: 2.4 },
+    { a: { x: 9.5, z: -2 }, b: { x: 24, z: OFFICE_GATE.z }, width: 2.4 },
   ],
   tea: [{ a: { x: TEA_GATE.x, z: -17 }, b: { x: TEA_GATE.x, z: -25.2 }, width: 2.4 }],
   lake: [{ a: { x: -17, z: LAKE.pier.z }, b: { x: -24, z: LAKE.pier.z }, width: 2.4 }],
   games: [
     { a: { x: PLAY_GATE.x, z: -17 }, b: { x: PLAY_GATE.x, z: -31 }, width: 2.4 },
     { a: { x: 7.5, z: -27.8 }, b: { x: 16.5, z: -27.8 }, width: 2 },
+  ],
+  office: [
+    { a: { x: 17, z: OFFICE_GATE.z }, b: { x: 25, z: OFFICE_GATE.z }, width: 2.4 },
+    { a: { x: 25, z: OFFICE_GATE.z }, b: { x: 25, z: -4.2 }, width: 2 },
   ],
 };
 
@@ -353,6 +390,8 @@ export const COURTYARD_PATHS: readonly Path[] = [
   { a: { x: -20, z: LAKE.pier.z }, b: { x: -24, z: LAKE.pier.z }, width: 2.4 },
   { a: { x: PLAY_GATE.x, z: -19.5 }, b: { x: PLAY_GATE.x, z: -31 }, width: 2.4 },
   { a: { x: 7.5, z: -27.8 }, b: { x: 16.5, z: -27.8 }, width: 2 },
+  { a: { x: 9.5, z: -2 }, b: { x: 25, z: OFFICE_GATE.z }, width: 2.4 },
+  { a: { x: 25, z: OFFICE_GATE.z }, b: { x: 25, z: -4.2 }, width: 2 },
 ];
 
 /** The paved square around the pond and in front of the pavilion. */
@@ -366,6 +405,7 @@ export const GATE_INFO: Record<GateId, { open: boolean }> = {
   tea: { open: true },
   study: { open: true },
   lotus: { open: true },
+  office: { open: true },
   main: { open: false },
   back: { open: true },
 };
@@ -461,6 +501,14 @@ function footprint(p: Prop): Obstacle[] {
     }
     case 'wall':
       return [{ kind: 'box', minX: p.minX, maxX: p.maxX, minZ: p.z - 0.35, maxZ: p.z + 0.35 }];
+    case 'desk':
+      // The desk, and the chair in front of it.
+      return [
+        { kind: 'box', minX: p.x - 0.75, maxX: p.x + 0.75, minZ: p.z - 0.38, maxZ: p.z + 0.38 },
+        { kind: 'circle', x: p.x, z: p.z + DESK_CHAIR_OFFSET, r: 0.22 },
+      ];
+    case 'floor':
+      return [];
     case 'gametable': {
       // The bầu cua mat is the biggest; the duels are a low table with a cushion each side.
       const [hw, hd] = p.game === 'baucua' ? [1.1, 0.8] : [0.75, 0.5];
@@ -468,6 +516,9 @@ function footprint(p: Prop): Obstacle[] {
     }
   }
 }
+
+/** How far south of a desk's middle its chair stands. */
+export const DESK_CHAIR_OFFSET = 0.75;
 
 /** What the props take up on the ground (for the minimap). */
 export const PROP_OBSTACLES: Obstacle[] = COURTYARD_PROPS.flatMap(footprint);
@@ -478,6 +529,7 @@ export const AREA_WORLDS: Record<AreaId, CollisionWorld> = {
   tea: { bounds: TEA_AREA, obstacles: AREA_PROPS.tea.flatMap(footprint) },
   lake: { bounds: LAKE_AREA, obstacles: AREA_PROPS.lake.flatMap(footprint) },
   games: { bounds: GAMES_AREA, obstacles: AREA_PROPS.games.flatMap(footprint) },
+  office: { bounds: OFFICE_AREA, obstacles: AREA_PROPS.office.flatMap(footprint) },
 };
 
 /** The main courtyard's collision world. */
@@ -501,6 +553,7 @@ const LEADS_TO: Partial<Record<GateId, AreaId>> = {
   tea: 'tea',
   lotus: 'lake',
   study: 'games',
+  office: 'office',
   back: 'courtyard',
 };
 
@@ -512,6 +565,8 @@ const ARRIVALS: Record<string, { x: number; z: number; facing: number }> = {
   'lake>courtyard': { x: -17.8, z: LOTUS_GATE.z, facing: Math.PI / 2 },
   'courtyard>games': { x: PLAY_GATE.x, z: -23.2, facing: Math.PI },
   'games>courtyard': { x: PLAY_GATE.x, z: -16.8, facing: 0 },
+  'courtyard>office': { x: 23.6, z: OFFICE_GATE.z, facing: Math.PI / 2 },
+  'office>courtyard': { x: 17.8, z: OFFICE_GATE.z, facing: -Math.PI / 2 },
 };
 
 export interface Exit {
@@ -552,6 +607,7 @@ export const AREA_EXITS: Record<AreaId, readonly Exit[]> = {
   tea: exitsOf('tea'),
   lake: exitsOf('lake'),
   games: exitsOf('games'),
+  office: exitsOf('office'),
 };
 
 /** Walking this close (m) to the area's edge inside an open gate takes you through. */
@@ -576,4 +632,5 @@ export const AREA_SPAWNS: Record<AreaId, { x: number; z: number; facing: number 
   tea: ARRIVALS['courtyard>tea'] as { x: number; z: number; facing: number },
   lake: ARRIVALS['courtyard>lake'] as { x: number; z: number; facing: number },
   games: ARRIVALS['courtyard>games'] as { x: number; z: number; facing: number },
+  office: ARRIVALS['courtyard>office'] as { x: number; z: number; facing: number },
 };

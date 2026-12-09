@@ -14,6 +14,7 @@ import {
   type CollisionWorld,
   clampToBounds,
   dayKey,
+  deskOfSeat,
   type Emote,
   FISHING_SPOTS,
   fortuneFor,
@@ -140,6 +141,8 @@ export class Room {
     private readonly onChat?: (message: ChatMessage) => void,
     /** The room-wide channel, shared by all areas of the room. */
     private readonly lobby?: RoomChannel,
+    /** Who owns a desk in the office (only they sit at it). */
+    private readonly deskOwner?: (deskId: string) => string | undefined,
   ) {
     this.world = AREA_WORLDS[area];
     this.angling = new Angling(now, random);
@@ -153,6 +156,11 @@ export class Room {
   /** The notice board changed (REST API): everyone fetches it again. */
   notesChanged() {
     this.broadcast({ t: 'notes' });
+  }
+
+  /** A desk was taken, decorated or given up (REST API): everyone fetches them again. */
+  desksChanged() {
+    this.broadcast({ t: 'desks' });
   }
 
   get online(): PlayerView[] {
@@ -350,6 +358,9 @@ export class Room {
         const occupant = this.things.seats.get(id);
         if (occupant?.startsWith('cat:')) return fail('CAT_ON_SEAT');
         if (occupant && occupant !== v.id) return fail('SEAT_TAKEN');
+        const desk = deskOfSeat(id);
+        const owner = desk ? this.deskOwner?.(desk) : undefined;
+        if (owner && owner !== v.id) return fail('DESK_TAKEN');
         this.things.leaveSeat(v.id);
         this.things.seats.set(id, v.id);
         const pose = seatPose(thing as SeatSpot, v);
