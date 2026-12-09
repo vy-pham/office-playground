@@ -28,12 +28,14 @@ import {
   Wall,
 } from './props/Scenery';
 import { Bamboo, CoffeeBar, TeaHouse, TeaStove, TeaTable } from './props/TeaHouse';
+import { OngDo, TetDecor, TetTree } from './props/Tet';
 
 /** Static scenery of one area (and the forest round it), rendered from the shared layout. */
 export const AreaScenery = memo(function AreaScenery({ area }: { area: AreaId }) {
   return (
     <group>
       <Ground area={area} />
+      {area === 'courtyard' && <TetDecor />}
       {[...AREA_PROPS[area], ...AREA_SCENERY[area]].map((prop, i) => (
         // biome-ignore lint/suspicious/noArrayIndexKey: the layout is a constant list
         <PropView key={i} prop={prop} />
@@ -104,6 +106,10 @@ function PropView({ prop }: { prop: Prop }) {
       return <WallScreen {...prop} />;
     case 'carpet':
       return <Carpet {...prop} />;
+    case 'tettree':
+      return <TetTree {...prop} />;
+    case 'ongdo':
+      return <OngDo {...prop} />;
   }
 }
 

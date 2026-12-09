@@ -108,6 +108,8 @@ export const ACTION_POSE: Partial<Record<ActionId, EmoteKind>> = {
   strike: 'strike',
   release: 'release',
   drawFortune: 'shake',
+  takeLixi: 'pickLeaf',
+  askWord: 'bend',
 };
 
 export interface Pose {

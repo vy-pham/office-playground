@@ -37,7 +37,10 @@ export type InteractableKind =
   | 'altar'
   | 'aquarium'
   | 'breadbag'
-  | 'gametable';
+  | 'gametable'
+  /** Tết: the mai tree with red envelopes, and the calligrapher. */
+  | 'lixi'
+  | 'ongdo';
 
 export const ACTION_IDS = [
   'sit',
@@ -78,6 +81,10 @@ export const ACTION_IDS = [
   'throwBread',
   /** Opens a game table's board (on the client only; moves are game messages). */
   'play',
+  /** Tết: take today's red envelope from the mai tree (play points). */
+  'takeLixi',
+  /** Tết: ask the calligrapher for a word for the new year. */
+  'askWord',
 ] as const;
 export type ActionId = (typeof ACTION_IDS)[number];
 
@@ -103,6 +110,8 @@ export const ACTIONS: Record<InteractableKind, ActionId[]> = {
   aquarium: ['feedAquarium'],
   breadbag: ['takeBread'],
   gametable: ['play'],
+  lixi: ['takeLixi'],
+  ongdo: ['askWord'],
 };
 
 /** What is held for a `holding` value: a stick or cat id, or a handful of birdseed. */
@@ -138,6 +147,8 @@ export const REACH: Record<InteractableKind, number> = {
   aquarium: 1.4,
   breadbag: 1.2,
   gametable: 1.8,
+  lixi: 1.5,
+  ongdo: 1.7,
 };
 
 export interface Interactable {
@@ -356,6 +367,15 @@ export const FISHING_SPOTS: FishingSpot[] = COURTYARD_PROPS.flatMap((p) =>
   facing: p.facing,
 }));
 
+/** Tết: the red-envelope tree (the mai) and the calligrapher. Only usable in the season. */
+export const LIXI_TREES: Interactable[] = COURTYARD_PROPS.flatMap((p) =>
+  p.kind === 'tettree' && p.flower === 'mai' ? [p] : [],
+).map((p, i) => ({ id: `lixi:${i}`, kind: 'lixi' as const, x: p.x, z: p.z, r: 0 }));
+export const CALLIGRAPHERS: Interactable[] = COURTYARD_PROPS.flatMap((p) =>
+  p.kind === 'ongdo' ? [p] : [],
+).map((p, i) => ({ id: `ongdo:${i}`, kind: 'ongdo' as const, x: p.x, z: p.z, r: 0 }));
+export const isTetThing = (kind: InteractableKind) => kind === 'lixi' || kind === 'ongdo';
+
 /** Every thing that stays put, across the garden. */
 export const STATIC_THINGS: readonly Interactable[] = [
   ...SEATS,
@@ -377,6 +397,8 @@ export const STATIC_THINGS: readonly Interactable[] = [
   ...AQUARIUMS,
   ...BREAD_BAGS,
   ...GAME_TABLES,
+  ...LIXI_TREES,
+  ...CALLIGRAPHERS,
 ];
 
 type PondProp = Extract<Prop, { kind: 'pond' }>;
@@ -426,7 +448,12 @@ export const inReach = (p: Vec2, thing: Interactable, slack = 0) =>
  * The closest usable thing within reach of `p`. `extra` are the things that come and go
  * (apples, sticks, animals).
  */
-export function nearestInteractable(p: Vec2, extra: Iterable<Interactable> = []) {
+export function nearestInteractable(
+  p: Vec2,
+  extra: Iterable<Interactable> = [],
+  /** Things to leave out (Tết things out of season). */
+  skip?: (thing: Interactable) => boolean,
+) {
   let best: { thing: Interactable; d: number } | null = null;
   const consider = (thing: Interactable) => {
     const d = distanceTo(p, thing);
@@ -437,7 +464,7 @@ export function nearestInteractable(p: Vec2, extra: Iterable<Interactable> = [])
     const score = d - (small ? 0.6 : 0);
     if (!best || score < best.d) best = { thing, d: score };
   };
-  for (const thing of STATIC_THINGS) consider(thing);
+  for (const thing of STATIC_THINGS) if (!skip?.(thing)) consider(thing);
   for (const thing of extra) consider(thing);
   return (best as { thing: Interactable } | null)?.thing ?? null;
 }
@@ -481,6 +508,7 @@ export function approachPoint(thing: Interactable, from: Vec2): Vec2 {
   // Counters stand against a wall: step up to the front. The table has benches along both
   // sides: stand at an end.
   // The notice board, the clock and the altar are read from the front (+z).
+  if (thing.kind === 'ongdo') return { x: thing.x, z: thing.z + 1.1 };
   if (thing.kind === 'board' || thing.kind === 'clock' || thing.kind === 'altar') {
     return { x: thing.x, z: thing.z + 0.9 };
   }

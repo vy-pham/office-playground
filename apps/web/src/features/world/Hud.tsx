@@ -34,6 +34,7 @@ import { ReactionPicker, toggleReactions, useReactionHotkeys, useReactionUi } fr
 import { STATUS_EMOJI, StatusChip, StatusPanel } from './StatusPanel';
 import { timeIsOverridden, WORLD_LOCATION, worldNow } from './sky/worldTime';
 import { bindSound, toggleMute, useSound } from './sound';
+import { TetBanner, TetCard, useTetLine } from './TetUi';
 import { Tour } from './Tour';
 import { FortuneCard, UtilityPanel, useNotesSync, useUtilHotkeys } from './UtilityPanels';
 import { toggleMap, toggleUtil, typing, useUtilUi } from './utilUi';
@@ -157,6 +158,8 @@ export function Hud({
         {!statusOpen && <StatusChip />}
         <CatchCard />
         <FortuneCard />
+        <TetCard />
+        <TetBanner />
         <Toast />
         <ScreenBanner />
         <ActionPrompt room={room} />
@@ -444,6 +447,7 @@ function Greeting({ name, area }: { name: string; area: string }) {
   const times = sunTimes(now, WORLD_LOCATION.lat, WORLD_LOCATION.lng);
   const isNight = now < times.sunrise || now > times.sunset;
   const moon = moonIllumination(now);
+  const tetLine = useTetLine();
 
   return (
     <Glass className="pointer-events-auto max-w-md animate-rise px-5 py-4">
@@ -462,6 +466,7 @@ function Greeting({ name, area }: { name: string; area: string }) {
       <p className="mt-0.5 text-muted-dark text-sm">
         <span className="capitalize">{date}</span> · {area}
       </p>
+      {tetLine && <p className="mt-0.5 font-medium text-[#c8282a] text-sm">{tetLine}</p>}
       <p className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-ink/80 text-sm">
         <span className="font-semibold text-ink tabular-nums">{hm(now)}</span>
         <span className="flex items-center gap-1.5">

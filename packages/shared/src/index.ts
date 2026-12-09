@@ -10,6 +10,7 @@ export * from './push';
 export * from './realtime';
 export * from './rooms';
 export * from './status';
+export * from './tet';
 export * from './voice';
 export * from './world/animals';
 export * from './world/astro';

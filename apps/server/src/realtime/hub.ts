@@ -111,6 +111,10 @@ export class RealtimeHub {
         onChat && ((message) => onChat(id, message)),
         this.lobby(id),
         (desk) => this.deps.deskOwner?.(id, desk),
+        (who, points) => {
+          const yard = this.room(id, 'games');
+          for (const game of yard.games.gift(who, points)) yard.gameChanged(game);
+        },
       );
       this.rooms.set(key, room);
     }

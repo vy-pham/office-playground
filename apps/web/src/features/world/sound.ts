@@ -169,7 +169,7 @@ function cricket(e: Engine) {
   osc.stop(start + 0.3);
 }
 
-export type SoundEffect = 'sticks' | 'pin' | 'chime';
+export type SoundEffect = 'sticks' | 'pin' | 'chime' | 'firework';
 
 /** A short effect (does nothing until sound has started). */
 export function playSound(effect: SoundEffect) {
@@ -184,6 +184,24 @@ export function playSound(effect: SoundEffect) {
       const at = t + i * 0.07 + Math.random() * 0.03;
       tap(e, at, 1600 + Math.random() * 1400, i === 13 ? 0.12 : 0.06);
     }
+    return;
+  }
+  if (effect === 'firework') {
+    // A distant boom, then a crackle.
+    const src = ctx.createBufferSource();
+    src.buffer = noise;
+    const low = ctx.createBiquadFilter();
+    low.type = 'lowpass';
+    low.frequency.value = 260;
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.0001, t);
+    gain.gain.exponentialRampToValueAtTime(0.35, t + 0.02);
+    gain.gain.exponentialRampToValueAtTime(0.001, t + 0.9);
+    src.connect(low).connect(gain).connect(master);
+    src.start(t);
+    src.stop(t + 1);
+    for (let i = 0; i < 10; i++)
+      tap(e, t + 0.25 + Math.random() * 0.9, 3000 + Math.random() * 3000, 0.03);
     return;
   }
   if (effect === 'chime') {

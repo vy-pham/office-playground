@@ -8,6 +8,7 @@ import {
   BAG_SIZE,
   type CatchView,
   CHAT_HISTORY,
+  CHU,
   type ChatChannel,
   type ChatMessage,
   type ClientMessage,
@@ -18,11 +19,14 @@ import {
   type Emote,
   FISHING_SPOTS,
   fortuneFor,
+  type GameView,
   type Interactable,
   inReach,
   interactableById,
   isDrink,
   isFree,
+  LIXI_POINTS,
+  lixiOpen,
   MAX_MOVE_SPEED,
   MOVE_INTERVAL_MS,
   type MoveTuple,
@@ -34,6 +38,7 @@ import {
   type ServerMessage,
   seatPose,
   standPoint,
+  tetInfo,
 } from '@playground/shared';
 import type { WebSocket } from 'ws';
 import { newOpaqueToken } from '../lib/crypto';
@@ -124,6 +129,9 @@ export class Room {
   private readonly chat: ChatMessage[] = [];
   /** Who drew a fortune on which day (YYYY-MM-DD in their time zone). */
   private readonly fortunes = new Map<string, string>();
+  /** Tết: who took a red envelope, and who was given a word, on which day. */
+  private readonly lixi = new Map<string, string>();
+  private readonly words = new Map<string, string>();
   readonly things: CourtyardThings;
   readonly animals: AnimalSim;
   readonly tea: TeaHouse;
@@ -138,7 +146,7 @@ export class Room {
     readonly id: string,
     readonly area: AreaId,
     private readonly now: () => number,
-    random: () => number = Math.random,
+    private readonly random: () => number = Math.random,
     private readonly fish?: FishStore,
     /** Told about every chat line (for push notifications to people who are away). */
     private readonly onChat?: (message: ChatMessage) => void,
@@ -146,6 +154,8 @@ export class Room {
     private readonly lobby?: RoomChannel,
     /** Who owns a desk in the office (only they sit at it). */
     private readonly deskOwner?: (deskId: string) => string | undefined,
+    /** Tết: red-envelope points go to this person's bầu cua points (in the play yard). */
+    private readonly giftPoints?: (who: { id: string; name: string }, points: number) => void,
   ) {
     this.world = AREA_WORLDS[area];
     this.angling = new Angling(now, random);
@@ -160,6 +170,11 @@ export class Room {
   /** The notice board changed (REST API): everyone fetches it again. */
   notesChanged() {
     this.broadcast({ t: 'notes' });
+  }
+
+  /** A game table changed from outside (a red envelope added bầu cua points). */
+  gameChanged(game: GameView) {
+    this.broadcast({ t: 'game', game });
   }
 
   /** A desk was taken, decorated or given up (REST API): everyone fetches them again. */
@@ -384,6 +399,29 @@ export class Room {
       case 'hug':
       case 'pickLeaf':
         return this.emote(client, action, thing);
+      case 'takeLixi': {
+        const tet = tetInfo(this.now());
+        if (!tet || !lixiOpen(tet)) return fail('NOT_TET');
+        const day = `${tet.year}:${tet.day}`;
+        if (this.lixi.get(v.id) === day) return fail('LIXI_TAKEN');
+        this.lixi.set(v.id, day);
+        const points = LIXI_POINTS[Math.floor(this.random() * LIXI_POINTS.length)] ?? 8;
+        this.giftPoints?.({ id: v.id, name: v.name }, points);
+        return this.emote(client, 'takeLixi', thing, undefined, undefined, undefined, {
+          lixi: points,
+        });
+      }
+      case 'askWord': {
+        const tet = tetInfo(this.now());
+        if (!tet) return fail('NOT_TET');
+        const day = dayKey(new Date(this.now()), v.tz);
+        const again = this.words.get(v.id) === day;
+        this.words.set(v.id, day);
+        const index = fortuneFor(`chu:${v.id}`, day) % CHU.length;
+        return this.emote(client, 'askWord', thing, undefined, undefined, undefined, {
+          word: { index, again },
+        });
+      }
       case 'drawFortune': {
         if (v.holding) return fail('HANDS_FULL');
         const day = dayKey(new Date(this.now()), v.tz);
@@ -667,6 +705,7 @@ export class Room {
     apple?: Emote['apple'],
     fish?: CatchView,
     fortune?: Emote['fortune'],
+    extra?: Pick<Emote, 'lixi' | 'word'>,
   ) {
     const v = client.view;
     // Seated people stay facing the way the bench lets them.
@@ -676,6 +715,7 @@ export class Room {
     if (apple) msg.apple = apple;
     if (fish) msg.fish = fish;
     if (fortune) msg.fortune = fortune;
+    if (extra) Object.assign(msg, extra);
     this.broadcast(msg);
   }
 

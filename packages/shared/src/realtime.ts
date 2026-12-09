@@ -189,6 +189,10 @@ export interface Emote {
   fish?: CatchView;
   /** Today's fortune (index into FORTUNES); `again` if already drawn today. */
   fortune?: { index: number; again: boolean };
+  /** Tết: the red envelope's play points. */
+  lixi?: number;
+  /** Tết: the calligrapher's word for you (index into CHU); `again` if already given today. */
+  word?: { index: number; again: boolean };
 }
 
 export type ActionError =
@@ -210,6 +214,10 @@ export type ActionError =
   | 'GOT_AWAY'
   /** The bag is full: let some go first. */
   | 'BAG_FULL'
+  /** Only at Tết (red envelopes: from mùng 1). */
+  | 'NOT_TET'
+  /** Today's red envelope was already taken. */
+  | 'LIXI_TAKEN'
   /** Someone else's desk: only its owner sits there. */
   | 'DESK_TAKEN'
   /** The fish in that tank were fed a moment ago. */

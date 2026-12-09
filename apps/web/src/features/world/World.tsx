@@ -18,6 +18,7 @@ import { Occlusion } from './Occlusion';
 import { Player } from './Player';
 import { connectPresence, usePresence } from './presence';
 import { WORLD } from './props/palette';
+import { Fireworks } from './props/Tet';
 import { RemotePlayers } from './RemotePlayers';
 import { Sky } from './sky/Sky';
 import { WorldLabels } from './WorldLabels';
@@ -71,6 +72,7 @@ export default function World({
           </>
         )}
         <FishingLines />
+        <Fireworks />
         <CameraRig />
         <Occlusion area={area} />
         <LabelProjector />
