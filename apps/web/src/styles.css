@@ -64,6 +64,33 @@ body {
   animation: rise 0.35s ease-out both;
 }
 
+/* A reaction emoji popping up over someone's head, then drifting away. */
+@keyframes react {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, 8px) scale(0.4);
+  }
+  15% {
+    opacity: 1;
+    transform: translate(-50%, -4px) scale(1.15);
+  }
+  25% {
+    transform: translate(-50%, 0) scale(1);
+  }
+  75% {
+    opacity: 1;
+    transform: translate(-50%, -14px) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -30px) scale(0.9);
+  }
+}
+
+.animate-react {
+  animation: react 2.2s ease-out both;
+}
+
 /* A pebble dropped into an ô ăn quan cell. */
 @keyframes drop {
   from {

@@ -192,6 +192,19 @@ describe('realtime', () => {
     expect((await a.next('error')).code).toBe('RATE_LIMITED');
   });
 
+  it('shows a reaction to everyone around, at most one every moment', async () => {
+    const a = await connect(ana);
+    const me = (await a.next('welcome')).you;
+    const b = await connect(binh);
+    await b.next('welcome');
+    a.send({ t: 'react', kind: 'wave' });
+    a.send({ t: 'react', kind: 'clap' });
+    expect(await b.next('react')).toMatchObject({ id: me.id, kind: 'wave' });
+    expect(await a.next('react')).toMatchObject({ id: me.id, kind: 'wave' });
+    // The second one came too soon.
+    await expect(b.next('react', 400)).rejects.toThrow();
+  });
+
   it('rejects a bad token', async () => {
     const a = await connect(null);
     a.send({ t: 'hello', token: 'nope' });
