@@ -14,6 +14,7 @@ import {
   MAIN_ROOM,
   MOVE_INTERVAL_MS,
   type PlayerView,
+  type ServerMessage,
   type UserView,
 } from '@playground/shared';
 import { type RawData, type WebSocket, WebSocketServer } from 'ws';
@@ -48,6 +49,16 @@ export interface RealtimeDeps {
   onChat?: (roomId: string, message: ChatMessage) => void;
   /** Who owns a desk in a room's office (only they sit at it). */
   deskOwner?: (roomId: string, deskId: string) => string | undefined;
+}
+
+/**
+ * Closes a socket with a code. The code goes first as a `bye` message too: some proxies (the
+ * one in front of production) drop the close frame, and the client would hang on a dead socket.
+ */
+function shut(ws: WebSocket, code: number, reason: string) {
+  if (ws.readyState === ws.OPEN)
+    ws.send(JSON.stringify({ t: 'bye', code } satisfies ServerMessage));
+  ws.close(code, reason);
 }
 
 /**
@@ -208,7 +219,7 @@ export class RealtimeHub {
   /** The room was deleted: send everyone in it away and forget it. */
   closeRoom(roomId: string) {
     for (const room of this.areasOf(roomId)) {
-      for (const c of room.clients.values()) c.ws.close(CLOSE_CODES.roomGone, 'room deleted');
+      for (const c of room.clients.values()) shut(c.ws, CLOSE_CODES.roomGone, 'room deleted');
       this.rooms.delete(`${roomId}/${room.area}`);
     }
     this.lobbies.delete(roomId);
@@ -217,7 +228,7 @@ export class RealtimeHub {
   /** The owner took this person out of the room (or banned them): send them away now. */
   kick(userId: string, roomId: string) {
     const client = this.clients.get(userId);
-    if (client && client.room.id === roomId) client.ws.close(CLOSE_CODES.removed, 'removed');
+    if (client && client.room.id === roomId) shut(client.ws, CLOSE_CODES.removed, 'removed');
   }
 
   /** The room's name or description changed: everyone in it fetches it again. */
@@ -255,14 +266,14 @@ export class RealtimeHub {
     let client: Client | null = null;
     let greeting = false;
     const helloTimer = setTimeout(
-      () => ws.close(CLOSE_CODES.helloTimeout, 'hello timeout'),
+      () => shut(ws, CLOSE_CODES.helloTimeout, 'hello timeout'),
       HELLO_TIMEOUT_MS,
     );
 
     ws.on('message', async (data) => {
       const msg = parseMessage(data);
       if (!msg) {
-        ws.close(CLOSE_CODES.protocol, 'bad message');
+        shut(ws, CLOSE_CODES.protocol, 'bad message');
         return;
       }
       if (client) {
@@ -296,12 +307,12 @@ export class RealtimeHub {
       user = null;
     }
     if (!user) {
-      ws.close(CLOSE_CODES.unauthorized, 'unauthorized');
+      shut(ws, CLOSE_CODES.unauthorized, 'unauthorized');
       return null;
     }
     const entry = await this.deps.canEnter(user.id, roomId);
     if (entry !== 'ok') {
-      ws.close(entry === 'missing' ? CLOSE_CODES.roomGone : CLOSE_CODES.forbidden, entry);
+      shut(ws, entry === 'missing' ? CLOSE_CODES.roomGone : CLOSE_CODES.forbidden, entry);
       return null;
     }
     if (ws.readyState !== ws.OPEN) return null;
@@ -318,10 +329,10 @@ export class RealtimeHub {
       this.clients.delete(user.id);
       // Same room: the new connection takes the avatar over quietly. Another room: the old
       // one leaves its room normally.
-      if (previous.room === room) previous.ws.close(CLOSE_CODES.replaced, 'replaced');
+      if (previous.room === room) shut(previous.ws, CLOSE_CODES.replaced, 'replaced');
       else {
         previous.room.leave(previous);
-        previous.ws.close(CLOSE_CODES.replaced, 'replaced');
+        shut(previous.ws, CLOSE_CODES.replaced, 'replaced');
       }
     }
 
@@ -391,7 +402,7 @@ export class RealtimeHub {
     const now = this.now();
     if (now - client.window.start >= 1000) client.window = { start: now, count: 0 };
     if (++client.window.count > MAX_MESSAGES_PER_SECOND) {
-      client.ws.close(CLOSE_CODES.flood, 'too many messages');
+      shut(client.ws, CLOSE_CODES.flood, 'too many messages');
       return;
     }
     if (msg.t === 'travel') this.travel(client, msg.to);

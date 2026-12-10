@@ -360,30 +360,39 @@ async function open() {
   ws.onmessage = (e) => {
     if (socket !== ws) return;
     try {
-      handle(JSON.parse(e.data as string) as ServerMessage);
+      const msg = JSON.parse(e.data as string) as ServerMessage;
+      if (msg.t === 'bye') {
+        closed(ws, msg.code);
+        ws.close();
+        return;
+      }
+      handle(msg);
     } catch (err) {
       console.error('Bad realtime message', err);
     }
   };
-  ws.onclose = (e) => {
-    if (socket !== ws) return;
-    socket = null;
-    if (!running) return;
-    if (e.code === CLOSE_CODES.replaced) {
-      reset('replaced');
-      return;
-    }
-    if (e.code === CLOSE_CODES.removed) {
-      reset('removed');
-      return;
-    }
-    if (e.code === CLOSE_CODES.roomGone || e.code === CLOSE_CODES.forbidden) {
-      reset('roomGone');
-      return;
-    }
-    reset('reconnecting');
-    retry();
-  };
+  ws.onclose = (e) => closed(ws, e.code);
+}
+
+/** The socket ended (closed, or the server said bye first): show why, or try again. */
+function closed(ws: WebSocket, code: number) {
+  if (socket !== ws) return;
+  socket = null;
+  if (!running) return;
+  if (code === CLOSE_CODES.replaced) {
+    reset('replaced');
+    return;
+  }
+  if (code === CLOSE_CODES.removed) {
+    reset('removed');
+    return;
+  }
+  if (code === CLOSE_CODES.roomGone || code === CLOSE_CODES.forbidden) {
+    reset('roomGone');
+    return;
+  }
+  reset('reconnecting');
+  retry();
 }
 
 function retry() {
