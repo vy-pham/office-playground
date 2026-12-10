@@ -1,6 +1,7 @@
 import type { GameKind } from '../games';
 import type { Vec2 } from './collision';
 import {
+  BED,
   COURTYARD_PROPS,
   COURTYARD_YARD,
   DESK_CHAIR_OFFSET,
@@ -9,6 +10,7 @@ import {
   MEETING_CHAIR_X,
   MEETING_CHAIR_Z,
   type Prop,
+  TUB_RADIUS,
 } from './courtyard';
 
 /**
@@ -167,6 +169,8 @@ export interface SeatSpot extends Interactable {
   normal: Vec2;
   /** At a table: you always sit facing `normal` and get up behind the bench. */
   fixed: boolean;
+  /** Where you step out to (a tub, a bed), instead of in front of or behind the seat. */
+  stand?: Vec2;
 }
 
 export interface AppleView {
@@ -255,6 +259,77 @@ export const MEETING_CHAIRS: SeatSpot[] = COURTYARD_PROPS.flatMap((p) =>
     normal: { x: -c.side, z: 0 },
     fixed: true,
   }));
+
+/**
+ * The places in the hot tubs (`bath:<tub>:<n>`): round the rim, facing the middle. You
+ * step out over the rim behind your place.
+ */
+export const TUB_SEATS: SeatSpot[] = COURTYARD_PROPS.flatMap((p) =>
+  p.kind === 'tub' ? [p] : [],
+).flatMap((tub, t) => {
+  const r = tub.size === 2 ? 0.42 : 0.6;
+  const out = TUB_RADIUS[tub.size] + (tub.size === 2 ? 0.5 : 0.45);
+  return Array.from({ length: tub.size }, (_, n) => {
+    const a = (n * 2 * Math.PI) / tub.size + Math.PI / 2;
+    const dir = {
+      x: Math.round(Math.sin(a) * 1000) / 1000,
+      z: Math.round(Math.cos(a) * 1000) / 1000,
+    };
+    return {
+      id: `bath:${t}:${n}`,
+      kind: 'seat' as const,
+      x: tub.x + dir.x * r,
+      z: tub.z + dir.z * r,
+      // Reach in from anywhere round the rim, not just from behind your place.
+      r: 0.3,
+      bench: -1,
+      normal: { x: -dir.x, z: -dir.z },
+      fixed: true,
+      stand: { x: tub.x + dir.x * out, z: tub.z + dir.z * out },
+    };
+  });
+});
+
+/**
+ * The two places in each bed (`bed:<bed>:<n>`): lying on your back, head to the east, feet
+ * (`x`, `z`) at the foot of the bed. You get up on your own side.
+ */
+export const BED_SEATS: SeatSpot[] = COURTYARD_PROPS.flatMap((p) =>
+  p.kind === 'bed' ? [p] : [],
+).flatMap((bed, b) =>
+  [-1, 1].map((side, n) => ({
+    id: `bed:${b}:${n}`,
+    kind: 'seat' as const,
+    x: bed.x - BED.length / 2 + 0.3,
+    z: bed.z + side * 0.4,
+    r: 0.2,
+    bench: -1,
+    normal: { x: -1, z: 0 },
+    fixed: true,
+    stand: { x: bed.x - 0.4, z: bed.z + side * (BED.width / 2 + 0.5) },
+  })),
+);
+
+/**
+ * Tubs and beds are shared: the first one in decides who joins them. The group of a place
+ * (`bath:2:1` → `bath:2`), or null for an ordinary seat.
+ */
+export function seatGroup(seat: string | null | undefined): string | null {
+  if (!seat || !(seat.startsWith('bath:') || seat.startsWith('bed:'))) return null;
+  return seat.slice(0, seat.lastIndexOf(':'));
+}
+
+/** The places of a shared group (a tub or a bed). */
+export const groupSeats = (group: string): SeatSpot[] =>
+  (group.startsWith('bath:') ? TUB_SEATS : BED_SEATS).filter((s) => seatGroup(s.id) === group);
+
+/** How someone on this seat is shown: in a hot tub, lying in bed, or just sitting. */
+export function seatKind(seat: string | null | undefined): 'bath' | 'bed' | 'seat' | null {
+  if (!seat) return null;
+  if (seat.startsWith('bath:')) return 'bath';
+  if (seat.startsWith('bed:')) return 'bed';
+  return 'seat';
+}
 
 /** Is this seat at the meeting table? */
 export const isMeetingSeat = (seat: string | null | undefined) => !!seat?.startsWith('mchair:');
@@ -382,6 +457,8 @@ export const STATIC_THINGS: readonly Interactable[] = [
   ...DESK_CHAIRS,
   ...FOCUS_CHAIRS,
   ...MEETING_CHAIRS,
+  ...TUB_SEATS,
+  ...BED_SEATS,
   ...LANTERNS,
   ...TREES,
   ...NESTS,
@@ -491,12 +568,13 @@ export function seatPose(seat: SeatSpot, from: Vec2) {
     x: seat.x + n.x * 0.06,
     z: seat.z + n.z * 0.06,
     facing: Math.atan2(n.x, n.z),
-    stand: { x: seat.x + n.x * out, z: seat.z + n.z * out },
+    stand: seat.stand ?? { x: seat.x + n.x * out, z: seat.z + n.z * out },
   };
 }
 
 /** Getting up from a pose made by `seatPose` (the facing says which side). */
 export function standPoint(seat: SeatSpot, facing: number): Vec2 {
+  if (seat.stand) return seat.stand;
   const out = seat.fixed ? -0.8 : 0.8;
   return { x: seat.x + Math.sin(facing) * out, z: seat.z + Math.cos(facing) * out };
 }

@@ -21,7 +21,7 @@ export type GateId = 'tea' | 'study' | 'lotus' | 'office' | 'main' | 'back';
  * through a gate takes you to the next area. They share one coordinate frame so that
  * everything keeps its place (and its id), but you never see or reach across.
  */
-export const AREA_IDS = ['courtyard', 'tea', 'lake', 'games', 'office'] as const;
+export const AREA_IDS = ['courtyard', 'tea', 'lake', 'games', 'office', 'spa'] as const;
 export type AreaId = (typeof AREA_IDS)[number];
 
 export type Prop =
@@ -97,7 +97,23 @@ export type Prop =
   | { kind: 'carpet'; minX: number; maxX: number; minZ: number; maxZ: number }
   /** Wooden floorboards (visual only). */
   | { kind: 'floor'; minX: number; maxX: number; minZ: number; maxZ: number }
-  | { kind: 'wall'; minX: number; maxX: number; z: number };
+  | { kind: 'wall'; minX: number; maxX: number; z: number }
+  /** The swimming pool: walk in and you swim (open water `w` × `d` around x, z). */
+  | { kind: 'pool'; x: number; z: number; w: number; d: number }
+  /**
+   * A hot tub in the bath house: `size` 2 is a wooden tub for two, 4 the big stone one.
+   * Getting in is a seat; when someone is already in, you ask them first.
+   */
+  | { kind: 'tub'; x: number; z: number; size: 2 | 4 }
+  /** The bath house: a wooden deck with a low screen round three sides (open to +x). */
+  | { kind: 'bathhouse'; minX: number; maxX: number; minZ: number; maxZ: number }
+  /**
+   * A bedroom: low walls round `minX..maxX` × `minZ..maxZ`, the door in the west wall.
+   * `n` is its number on the door.
+   */
+  | { kind: 'bedroom'; minX: number; maxX: number; minZ: number; maxZ: number; n: number }
+  /** A double bed, headboard to the east (+x): two people lie side by side. */
+  | { kind: 'bed'; x: number; z: number };
 
 /** A walkable strip of paving, from `a` to `b`. Visual only. */
 export interface Path {
@@ -124,12 +140,16 @@ export const GAMES_AREA: Bounds = { minX: 3, maxX: 20, minZ: -33, maxZ: -21.5 };
 /** The office east of the yard: desks, and room for focus and meetings. */
 export const OFFICE_AREA: Bounds = { minX: 21.5, maxX: 40, minZ: -14, maxZ: 12 };
 
+/** Khu nghỉ, through the main gate (south): the pool, the bath house and the bedrooms. */
+export const SPA_AREA: Bounds = { minX: -20, maxX: 20, minZ: 21.5, maxZ: 46 };
+
 export const AREA_BOUNDS: Record<AreaId, Bounds> = {
   courtyard: YARD,
   tea: TEA_AREA,
   lake: LAKE_AREA,
   games: GAMES_AREA,
   office: OFFICE_AREA,
+  spa: SPA_AREA,
 };
 
 /** The area a point lies in (null outside all of them). */
@@ -146,7 +166,7 @@ export const GARDEN_BOUNDS: Bounds = {
   minX: LAKE_AREA.minX,
   maxX: OFFICE_AREA.maxX,
   minZ: TEA_AREA.minZ,
-  maxZ: YARD.maxZ,
+  maxZ: SPA_AREA.maxZ,
 };
 
 type GateProp = Extract<Prop, { kind: 'gate' }>;
@@ -164,6 +184,7 @@ const OFFICE_GATE: GateProp = { kind: 'gate', id: 'office', x: 20.3, z: -1, rot:
 const TEA_GATE = GATES.find((g) => g.id === 'tea') as GateProp;
 const LOTUS_GATE = GATES.find((g) => g.id === 'lotus') as GateProp;
 const PLAY_GATE = GATES.find((g) => g.id === 'study') as GateProp;
+const MAIN_GATE = GATES.find((g) => g.id === 'main') as GateProp;
 
 /** The lake, its pier, the fishing spots and the anglers' board. */
 export const LAKE = { x: -30, z: -1, w: 12, d: 16, pier: { z: -1, length: 5, width: 1.8 } };
@@ -262,6 +283,43 @@ const OFFICE_PROPS: Prop[] = [
   { kind: 'tree', x: 22.6, z: -12.6, variant: 2, scale: 1 },
 ];
 
+/** The pool in the middle of Khu nghỉ (open water, inside its stone rim). */
+export const POOL = { x: 0, z: 36, w: 11, d: 7 } as const;
+/** The bath house in the north-west corner of Khu nghỉ. */
+export const BATH_HOUSE = { minX: -19.5, maxX: -9, minZ: 23, maxZ: 33 } as const;
+/** The bedrooms down the east side of Khu nghỉ: four in a row, doors to the west. */
+export const BEDROOMS: ReadonlyArray<{ minX: number; maxX: number; minZ: number; maxZ: number }> = [
+  0, 1, 2, 3,
+].map((i) => ({ minX: 11, maxX: 19.6, minZ: 23 + i * 5.6, maxZ: 28.6 + i * 5.6 }));
+/** The width of a bedroom door, and how far a bed is from the east wall. */
+export const BEDROOM_DOOR = 1.6;
+
+const SPA_PROPS: Prop[] = [
+  { kind: 'gate', id: 'back', x: MAIN_GATE.x, z: SPA_AREA.minZ - 0.3, rot: 0, width: 5 },
+  { kind: 'pool', ...POOL },
+  { kind: 'bathhouse', ...BATH_HOUSE },
+  { kind: 'tub', x: -16.6, z: 25.8, size: 2 },
+  { kind: 'tub', x: -12, z: 25.8, size: 2 },
+  { kind: 'tub', x: -14.3, z: 30, size: 4 },
+  ...BEDROOMS.flatMap((r, i): Prop[] => [
+    { kind: 'bedroom', ...r, n: i + 1 },
+    { kind: 'bed', x: r.maxX - 1.35, z: (r.minZ + r.maxZ) / 2 },
+  ]),
+  // Loungers by the pool, lanterns along the way in.
+  { kind: 'bench', x: -7.6, z: 36, rot: 90 },
+  { kind: 'bench', x: 7.6, z: 36, rot: 90 },
+  { kind: 'bench', x: 0, z: 42.4, rot: 0 },
+  { kind: 'lantern', x: -2.6, z: 23.4 },
+  { kind: 'lantern', x: 2.6, z: 23.4 },
+  { kind: 'lantern', x: -6.6, z: 31 },
+  { kind: 'lantern', x: 6.6, z: 31 },
+  { kind: 'bamboo', x: -18.8, z: 44.6 },
+  { kind: 'bamboo', x: -8, z: 44.8 },
+  { kind: 'bamboo', x: 9.4, z: 45 },
+  { kind: 'tree', x: -15, z: 40, variant: 1, scale: 1.1 },
+  { kind: 'tree', x: -18.2, z: 36.2, variant: 3, scale: 1 },
+];
+
 /** Tết in the courtyard: mai and đào either side of the way in, ông đồ by the đình. */
 const TET_PROPS: Prop[] = [
   { kind: 'tettree', x: -4.3, z: 12.6, flower: 'mai' },
@@ -338,6 +396,7 @@ export const AREA_PROPS: Record<AreaId, readonly Prop[]> = {
   lake: LAKE_PROPS,
   games: GAMES_PROPS,
   office: OFFICE_PROPS,
+  spa: SPA_PROPS,
 };
 
 /**
@@ -354,6 +413,7 @@ export const COURTYARD_PROPS: readonly Prop[] = [
   OFFICE_GATE,
   ...OFFICE_PROPS,
   ...TET_PROPS,
+  ...SPA_PROPS,
 ];
 
 /**
@@ -395,6 +455,7 @@ export const AREA_SCENERY: Record<AreaId, readonly Prop[]> = {
   lake: forest('lake', 20261211, 190),
   games: forest('games', 20261212, 170),
   office: forest('office', 20261213, 230),
+  spa: forest('spa', 20261214, 230),
 };
 
 /** Paving in each area, running on out through its gates into the forest. */
@@ -417,6 +478,11 @@ export const AREA_PATHS: Record<AreaId, readonly Path[]> = {
     { a: { x: 17, z: OFFICE_GATE.z }, b: { x: 25, z: OFFICE_GATE.z }, width: 2.4 },
     { a: { x: 25, z: OFFICE_GATE.z }, b: { x: 25, z: -4.2 }, width: 2 },
   ],
+  spa: [
+    { a: { x: 0, z: 17 }, b: { x: 0, z: POOL.z - POOL.d / 2 - 0.6 }, width: 3 },
+    { a: { x: -9, z: 28 }, b: { x: 10.6, z: 28 }, width: 2 },
+    { a: { x: 10.6, z: 24 }, b: { x: 10.6, z: 43 }, width: 2 },
+  ],
 };
 
 /** All paths, for the map of the whole garden. */
@@ -431,6 +497,9 @@ export const COURTYARD_PATHS: readonly Path[] = [
   { a: { x: 7.5, z: -27.8 }, b: { x: 16.5, z: -27.8 }, width: 2 },
   { a: { x: 9.5, z: -2 }, b: { x: 25, z: OFFICE_GATE.z }, width: 2.4 },
   { a: { x: 25, z: OFFICE_GATE.z }, b: { x: 25, z: -4.2 }, width: 2 },
+  { a: { x: 0, z: 19.5 }, b: { x: 0, z: POOL.z - POOL.d / 2 - 0.6 }, width: 3 },
+  { a: { x: -9, z: 28 }, b: { x: 10.6, z: 28 }, width: 2 },
+  { a: { x: 10.6, z: 24 }, b: { x: 10.6, z: 43 }, width: 2 },
 ];
 
 /** The paved square around the pond and in front of the pavilion. */
@@ -445,7 +514,7 @@ export const GATE_INFO: Record<GateId, { open: boolean }> = {
   study: { open: true },
   lotus: { open: true },
   office: { open: true },
-  main: { open: false },
+  main: { open: true },
   back: { open: true },
 };
 
@@ -578,13 +647,62 @@ function footprint(p: Prop): Obstacle[] {
     case 'carpet':
     case 'tettree':
     case 'ongdo':
+    case 'pool':
       return [];
+    case 'tub': {
+      const r = TUB_RADIUS[p.size];
+      return [{ kind: 'circle', x: p.x, z: p.z, r }];
+    }
+    case 'bathhouse': {
+      // A low screen along the north, west and south sides; open to the east.
+      const t = 0.12;
+      return [
+        { kind: 'box', minX: p.minX, maxX: p.maxX, minZ: p.minZ - t, maxZ: p.minZ + t },
+        { kind: 'box', minX: p.minX - t, maxX: p.minX + t, minZ: p.minZ, maxZ: p.maxZ },
+        { kind: 'box', minX: p.minX, maxX: p.maxX, minZ: p.maxZ - t, maxZ: p.maxZ + t },
+      ];
+    }
+    case 'bedroom': {
+      const t = 0.1;
+      const mid = (p.minZ + p.maxZ) / 2;
+      const half = BEDROOM_DOOR / 2;
+      return [
+        { kind: 'box', minX: p.minX, maxX: p.maxX, minZ: p.minZ - t, maxZ: p.minZ + t },
+        { kind: 'box', minX: p.minX, maxX: p.maxX, minZ: p.maxZ - t, maxZ: p.maxZ + t },
+        { kind: 'box', minX: p.maxX - t, maxX: p.maxX + t, minZ: p.minZ, maxZ: p.maxZ },
+        // The west wall, either side of the door.
+        { kind: 'box', minX: p.minX - t, maxX: p.minX + t, minZ: p.minZ, maxZ: mid - half },
+        { kind: 'box', minX: p.minX - t, maxX: p.minX + t, minZ: mid + half, maxZ: p.maxZ },
+      ];
+    }
+    case 'bed':
+      return [
+        {
+          kind: 'box',
+          minX: p.x - BED.length / 2,
+          maxX: p.x + BED.length / 2,
+          minZ: p.z - BED.width / 2,
+          maxZ: p.z + BED.width / 2,
+        },
+      ];
     case 'gametable': {
       // The bầu cua mat is the biggest; the duels are a low table with a cushion each side.
       const [hw, hd] = p.game === 'baucua' ? [1.1, 0.8] : [0.75, 0.5];
       return [{ kind: 'box', minX: p.x - hw, maxX: p.x + hw, minZ: p.z - hd, maxZ: p.z + hd }];
     }
   }
+}
+
+/** Hot tubs: outer radius (the rim) by how many fit in. */
+export const TUB_RADIUS: Record<2 | 4, number> = { 2: 0.95, 4: 1.35 };
+/** A double bed: length along x, width along z. */
+export const BED = { length: 2.2, width: 1.7 } as const;
+
+/** In the pool's open water (where you swim)? `margin` keeps you off the rim. */
+export function inPool(p: Vec2, margin = 0): boolean {
+  return (
+    Math.abs(p.x - POOL.x) <= POOL.w / 2 - margin && Math.abs(p.z - POOL.z) <= POOL.d / 2 - margin
+  );
 }
 
 /** How far south of a desk's middle its chair stands. */
@@ -600,6 +718,7 @@ export const AREA_WORLDS: Record<AreaId, CollisionWorld> = {
   lake: { bounds: LAKE_AREA, obstacles: AREA_PROPS.lake.flatMap(footprint) },
   games: { bounds: GAMES_AREA, obstacles: AREA_PROPS.games.flatMap(footprint) },
   office: { bounds: OFFICE_AREA, obstacles: AREA_PROPS.office.flatMap(footprint) },
+  spa: { bounds: SPA_AREA, obstacles: AREA_PROPS.spa.flatMap(footprint) },
 };
 
 /** The main courtyard's collision world. */
@@ -624,6 +743,7 @@ const LEADS_TO: Partial<Record<GateId, AreaId>> = {
   lotus: 'lake',
   study: 'games',
   office: 'office',
+  main: 'spa',
   back: 'courtyard',
 };
 
@@ -637,6 +757,8 @@ const ARRIVALS: Record<string, { x: number; z: number; facing: number }> = {
   'games>courtyard': { x: PLAY_GATE.x, z: -16.8, facing: 0 },
   'courtyard>office': { x: 23.6, z: OFFICE_GATE.z, facing: Math.PI / 2 },
   'office>courtyard': { x: 17.8, z: OFFICE_GATE.z, facing: -Math.PI / 2 },
+  'courtyard>spa': { x: MAIN_GATE.x, z: 23.4, facing: 0 },
+  'spa>courtyard': { x: MAIN_GATE.x, z: 16.8, facing: Math.PI },
 };
 
 export interface Exit {
@@ -678,6 +800,7 @@ export const AREA_EXITS: Record<AreaId, readonly Exit[]> = {
   lake: exitsOf('lake'),
   games: exitsOf('games'),
   office: exitsOf('office'),
+  spa: exitsOf('spa'),
 };
 
 /** Walking this close (m) to the area's edge inside an open gate takes you through. */
@@ -703,4 +826,5 @@ export const AREA_SPAWNS: Record<AreaId, { x: number; z: number; facing: number 
   lake: ARRIVALS['courtyard>lake'] as { x: number; z: number; facing: number },
   games: ARRIVALS['courtyard>games'] as { x: number; z: number; facing: number },
   office: ARRIVALS['courtyard>office'] as { x: number; z: number; facing: number },
+  spa: ARRIVALS['courtyard>spa'] as { x: number; z: number; facing: number },
 };

@@ -26,6 +26,7 @@ import {
 import { loadRoomInfo, useRoomInfo } from '../rooms/roomInfo';
 import { navigate } from '../rooms/route';
 import { ActionPrompt, Toast } from './ActionPrompt';
+import { AskPanel } from './AskPanel';
 import { ChatPanel, useChatHotkey } from './ChatPanel';
 import { DeskPanel } from './DeskPanel';
 import { useDesksSync } from './desks';
@@ -202,6 +203,7 @@ export function Hud({
         <TetCard />
         <TetBanner />
         <Toast />
+        <AskPanel />
         <ScreenBanner />
         <ActionPrompt room={room} />
         {nearGate && nearGate !== 'main' && !GATE_INFO[nearGate].open && (

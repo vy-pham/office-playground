@@ -14,11 +14,13 @@ import {
 import {
   appleThing,
   approachPoint,
+  BED_SEATS,
   COFFEE_BARS,
   DESK_CHAIRS,
   deskOfSeat,
   FISH_FOOD_SACKS,
   FOCUS_CHAIRS,
+  groupSeats,
   inReach,
   interactableById,
   isMeetingSeat,
@@ -27,11 +29,13 @@ import {
   NESTS,
   nearestInteractable,
   SEATS,
+  seatGroup,
   seatPose,
   standPoint,
   TEA_STOVES,
   TEA_TABLES,
   TREES,
+  TUB_SEATS,
 } from './interactions';
 import { buildNavGrid, findPath } from './pathfinding';
 
@@ -54,10 +58,28 @@ const teaSpawn = AREA_SPAWNS.tea;
 
 describe('interactions', () => {
   it('has two seats per bench, every lantern, and the trees inside the walls', () => {
-    // Four benches in the yard, two at the tea table, one by the lake, one in the play yard.
-    expect(SEATS).toHaveLength(16);
-    expect(LANTERNS).toHaveLength(15);
+    // Four benches in the yard, two at the tea table, one by the lake, one in the play yard,
+    // three round the pool.
+    expect(SEATS).toHaveLength(22);
+    expect(LANTERNS).toHaveLength(19);
     expect(TREES).toHaveLength(10);
+  });
+
+  it('tubs and beds: places in groups, stepped into from free ground within reach', () => {
+    // Two tubs for two, one for four; four double beds.
+    expect(TUB_SEATS).toHaveLength(8);
+    expect(BED_SEATS).toHaveLength(8);
+    expect(seatGroup('bath:2:3')).toBe('bath:2');
+    expect(seatGroup('bed:1:0')).toBe('bed:1');
+    expect(seatGroup('seat:0:1')).toBeNull();
+    expect(groupSeats('bath:2')).toHaveLength(4);
+    for (const seat of [...TUB_SEATS, ...BED_SEATS]) {
+      const pose = seatPose(seat, { x: 0, z: 0 });
+      expect(isFree(pose.stand, PLAYER_RADIUS, AREA_WORLDS.spa), seat.id).toBe(true);
+      expect(inReach(pose.stand, seat), seat.id).toBe(true);
+      expect(standPoint(seat, pose.facing)).toEqual(pose.stand);
+      expect(areaOf(seat)).toBe('spa');
+    }
   });
 
   it('every seat can be sat on from both sides and left onto free ground', () => {

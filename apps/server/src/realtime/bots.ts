@@ -21,6 +21,7 @@ import {
   STATIC_THINGS,
   STATUS_KINDS,
   type StatusView,
+  seatGroup,
   type Vec2,
 } from '@playground/shared';
 import type { WebSocket } from 'ws';
@@ -146,7 +147,9 @@ const THINGS: Record<AreaId, Interactable[]> = Object.fromEntries(
         areaAt(t) === area &&
         USES[t.kind] &&
         !t.id.startsWith('chair:') &&
-        !t.id.startsWith('fchair:'),
+        !t.id.startsWith('fchair:') &&
+        // Tubs and beds are for people who ask the ones already in.
+        !seatGroup(t.id),
     ),
   ]),
 ) as Record<AreaId, Interactable[]>;

@@ -27,6 +27,7 @@ import {
   Tree,
   Wall,
 } from './props/Scenery';
+import { BathHouse, Bed, Bedroom, Pool, Tub } from './props/Spa';
 import { Bamboo, CoffeeBar, TeaHouse, TeaStove, TeaTable } from './props/TeaHouse';
 import { OngDo, TetDecor, TetTree } from './props/Tet';
 
@@ -110,6 +111,16 @@ function PropView({ prop }: { prop: Prop }) {
       return <TetTree {...prop} />;
     case 'ongdo':
       return <OngDo {...prop} />;
+    case 'pool':
+      return <Pool {...prop} />;
+    case 'tub':
+      return <Tub {...prop} />;
+    case 'bathhouse':
+      return <BathHouse {...prop} />;
+    case 'bedroom':
+      return <Bedroom {...prop} />;
+    case 'bed':
+      return <Bed {...prop} />;
   }
 }
 

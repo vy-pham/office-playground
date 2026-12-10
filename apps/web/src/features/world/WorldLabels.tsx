@@ -26,7 +26,7 @@ import { useVoice } from './voice';
 
 /** Gate signs and name tags, positioned by <LabelProjector> inside the canvas. */
 export function WorldLabels({ selfName, area }: { selfName: string; area: AreaId }) {
-  const gates = AREA_PROPS[area].flatMap((p) => (p.kind === 'gate' && p.id !== 'main' ? [p] : []));
+  const gates = AREA_PROPS[area].flatMap((p) => (p.kind === 'gate' ? [p] : []));
   const t = useT();
   const players = usePresence((s) => s.players);
   const bubbles = usePresence((s) => s.bubbles);
