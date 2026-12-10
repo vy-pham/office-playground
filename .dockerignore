@@ -1,0 +1,8 @@
+**/node_modules
+**/dist
+**/.turbo
+**/.data
+apps/web/android
+apps/web/ios
+.git
+docs
