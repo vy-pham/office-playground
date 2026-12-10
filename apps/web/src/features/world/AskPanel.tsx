@@ -14,12 +14,14 @@ export function AskPanel() {
   const incoming = useAsks((s) => s.incoming);
   const waiting = useAsks((s) => s.waiting);
   const result = useAsks((s) => s.result);
-  const [now, setNow] = useState(Date.now());
+  // Ticks once a second while we wait, so the countdown moves.
+  const [, setTick] = useState(0);
   useEffect(() => {
     if (!waiting) return;
-    const timer = setInterval(() => setNow(Date.now()), 1000);
+    const timer = setInterval(() => setTick((n) => n + 1), 1000);
     return () => clearInterval(timer);
   }, [waiting]);
+  const now = Date.now();
 
   if (incoming.length === 0 && !waiting && !result) return null;
   return (
