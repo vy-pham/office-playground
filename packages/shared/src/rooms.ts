@@ -30,8 +30,23 @@ export const JoinRoomBodySchema = z.object({
   invite: z.string().max(64).optional(),
 });
 
+/** What the owner can change: a name shown instead of the id, and a line about the room. */
+export const ROOM_NAME_MAX = 40;
+export const ROOM_DESCRIPTION_MAX = 160;
+
+export const UpdateRoomBodySchema = z.object({
+  name: z.string().trim().max(ROOM_NAME_MAX).nullable().optional(),
+  description: z.string().trim().max(ROOM_DESCRIPTION_MAX).nullable().optional(),
+});
+export type UpdateRoomBody = z.infer<typeof UpdateRoomBodySchema>;
+
+export const ChangeRoomPasswordBodySchema = z.object({ password: RoomPasswordSchema });
+
 export interface RoomView {
   id: string;
+  /** Shown instead of the id when set. */
+  name: string | null;
+  description: string | null;
   ownerName: string;
   /** You made it: you can delete it. */
   owner: boolean;
@@ -56,6 +71,31 @@ export interface JoinRoomResponse {
 export interface RoomInviteResponse {
   invite: string;
 }
+
+/** Someone let into a room, for its owner to manage. */
+export interface RoomMemberView {
+  id: string;
+  name: string;
+  owner: boolean;
+  /** In the room right now. */
+  online: boolean;
+  joinedAt: string;
+}
+
+export interface RoomBanView {
+  id: string;
+  name: string;
+  bannedAt: string;
+}
+
+/** The owner's view of who is in and who is kept out. */
+export interface RoomMembersResponse {
+  members: RoomMemberView[];
+  banned: RoomBanView[];
+}
+
+/** The name to show for a room: its name, else its id. */
+export const roomLabel = (room: { id: string; name: string | null }) => room.name || room.id;
 
 /** Each person can own at most this many rooms. */
 export const MAX_ROOMS_PER_USER = 10;

@@ -214,6 +214,17 @@ export class RealtimeHub {
     this.lobbies.delete(roomId);
   }
 
+  /** The owner took this person out of the room (or banned them): send them away now. */
+  kick(userId: string, roomId: string) {
+    const client = this.clients.get(userId);
+    if (client && client.room.id === roomId) client.ws.close(CLOSE_CODES.removed, 'removed');
+  }
+
+  /** The room's name or description changed: everyone in it fetches it again. */
+  roomChanged(roomId: string) {
+    for (const r of this.areasOf(roomId)) r.broadcast({ t: 'roomInfo' });
+  }
+
   /** The profile or look changed (REST API): show it to everyone in their room. */
   async userChanged(userId: string) {
     const client = this.clients.get(userId);

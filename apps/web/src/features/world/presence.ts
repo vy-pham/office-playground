@@ -32,6 +32,8 @@ import { create } from 'zustand';
 import { API_URL } from '../../lib/config';
 import { api, useSession } from '../../stores/session';
 import { ACTION_POSE, type EmoteKind, REACTION_POSE } from '../character/poses';
+import { loadRoomInfo } from '../rooms/roomInfo';
+import { useRoute } from '../rooms/route';
 import { fishLocale, fishName, fortuneLevelName } from './fishNames';
 import { nowSeconds, pourFrom, shakeTree } from './fx';
 import { cancelRoute, player } from './input';
@@ -53,6 +55,8 @@ export type PresenceStatus =
   | 'replaced'
   /** The room was deleted, or we may not enter it. */
   | 'roomGone'
+  /** The owner took us out of the room. */
+  | 'removed'
   | 'offline';
 
 export interface Bubble {
@@ -369,6 +373,10 @@ async function open() {
       reset('replaced');
       return;
     }
+    if (e.code === CLOSE_CODES.removed) {
+      reset('removed');
+      return;
+    }
     if (e.code === CLOSE_CODES.roomGone || e.code === CLOSE_CODES.forbidden) {
       reset('roomGone');
       return;
@@ -660,6 +668,9 @@ function handle(msg: ServerMessage) {
       return;
     case 'desks':
       usePresence.setState((s) => ({ desksVersion: s.desksVersion + 1 }));
+      return;
+    case 'roomInfo':
+      void loadRoomInfo(useRoute.getState().room);
       return;
     case 'lantern':
       lanterns.set(msg.id, msg.lit);

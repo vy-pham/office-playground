@@ -13,6 +13,7 @@ export const ERROR_CODES = [
   'DESK_TAKEN',
   'PASSWORD_REQUIRED',
   'WRONG_PASSWORD',
+  'BANNED',
   'UNAVAILABLE',
   'INTERNAL',
 ] as const;
