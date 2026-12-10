@@ -288,7 +288,7 @@ All interactions use one shared framework: data in `packages/shared/src/world/in
 | Voice/video | LiveKit (spatial voice per area, screen share in the meeting room)                        |
 | Mobile      | Capacitor (iOS/Android), FCM HTTP v1 and APNs push                                        |
 | Quality     | Vitest, Playwright end-to-end checks, Biome lint/format, strict typecheck                 |
-| Hosting     | Vercel (web), Render (API), Neon (Postgres), Resend (email)                               |
+| Hosting     | VPS: Docker + nginx (web, API, Postgres), Resend (email)                                  |
 
 ## Architecture
 
