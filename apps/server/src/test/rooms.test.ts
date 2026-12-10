@@ -45,7 +45,7 @@ const person = async (email: string, name: string) => {
   return auth;
 };
 
-/** Opens a socket to `room`; resolves with the first message or the close code. */
+/** Opens a socket to `room`; `first` is the first message, or the close code on a refusal. */
 function enter(auth: AuthResponse, room?: string) {
   const ws = new WebSocket(url);
   sockets.push(ws);
@@ -55,7 +55,8 @@ function enter(auth: AuthResponse, room?: string) {
     ws.on('message', (d) => {
       const m = JSON.parse(d.toString()) as ServerMessage;
       messages.push(m);
-      resolve(m);
+      // A refusal says its close code first (`bye`), then closes.
+      resolve(m.t === 'bye' ? m.code : m);
     });
     void closed.then(resolve);
   });

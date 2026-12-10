@@ -229,6 +229,8 @@ describe('realtime', () => {
 
     const second = await connect(ana);
     await second.next('welcome');
+    // The code comes as a message too, for proxies that drop the close frame.
+    expect((await first.next('bye')).code).toBe(CLOSE_CODES.replaced);
     expect((await first.closed).code).toBe(CLOSE_CODES.replaced);
     await b.next('update');
     expect(b.has('leave')).toBe(false);

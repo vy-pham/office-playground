@@ -262,6 +262,11 @@ export type ServerMessage =
   | { t: 'desks' }
   /** The owner renamed the room or changed its description: fetch it again. */
   | { t: 'roomInfo' }
+  /**
+   * Sent just before the server closes the socket, with the close code. Some proxies drop
+   * the close frame itself, so the client acts on this instead.
+   */
+  | { t: 'bye'; code: number }
   /** A pot was brewed, poured from, emptied or cleared away. */
   | { t: 'teapot'; table: string; pot: TeapotView | null }
   /** A game table changed (a move, someone sat down, the dice). */
