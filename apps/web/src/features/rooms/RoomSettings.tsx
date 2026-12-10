@@ -4,6 +4,7 @@ import {
   type RoomInviteResponse,
   type RoomMembersResponse,
   type RoomView,
+  roomLabel,
 } from '@playground/shared';
 import { type FormEvent, type ReactNode, useEffect, useState } from 'react';
 import { Glass } from '../../components/ui';
@@ -41,12 +42,12 @@ export function RoomSettings({ room, onClose }: { room: RoomView; onClose: () =>
     <Glass
       className="pointer-events-auto flex max-h-[75vh] w-[min(26rem,calc(100vw-1.5rem))] animate-rise flex-col overflow-hidden short:max-h-[85vh]"
       role="dialog"
-      aria-label={t('roomAdmin.title', { id: room.id })}
+      aria-label={t('roomAdmin.title', { id: roomLabel(room) })}
       data-testid="room-settings"
     >
       <div className="flex items-center gap-2 px-4 pt-3 pb-1">
         <h2 className="min-w-0 flex-1 truncate font-semibold text-sm">
-          {t('roomAdmin.title', { id: room.id })}
+          {t('roomAdmin.title', { id: roomLabel(room) })}
         </h2>
         <button
           type="button"
