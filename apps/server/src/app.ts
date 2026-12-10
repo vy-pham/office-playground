@@ -111,6 +111,9 @@ export function createApp({
     db,
     clock,
     online: (id) => realtime.onlineIn(id),
+    isIn: (userId, roomId) => realtime.areaOf(userId, roomId) !== null,
+    kick: (userId, roomId) => realtime.kick(userId, roomId),
+    changed: (roomId) => realtime.roomChanged(roomId),
     closeRoom: (id) => {
       realtime.closeRoom(id);
       void notes.clearRoom(id);

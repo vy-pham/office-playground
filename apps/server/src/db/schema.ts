@@ -84,9 +84,27 @@ export const rooms = pgTable(
     passwordHash: text('password_hash').notNull(),
     /** Random code in shared links: whoever has it can enter without the password. */
     inviteCode: text('invite_code').notNull(),
+    /** Set by the owner: shown instead of the id. */
+    name: text('name'),
+    description: text('description'),
     createdAt: timestamptz('created_at').notNull().defaultNow(),
   },
   (t) => [index('rooms_owner_idx').on(t.ownerId)],
+);
+
+/** People the owner keeps out: no password or link lets them back in. */
+export const roomBans = pgTable(
+  'room_bans',
+  {
+    roomId: text('room_id')
+      .notNull()
+      .references(() => rooms.id, { onDelete: 'cascade' }),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    bannedAt: timestamptz('banned_at').notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.roomId, t.userId] })],
 );
 
 /** Who has been let into a room (by password or link): they come back without asking. */

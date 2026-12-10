@@ -2,6 +2,7 @@ import {
   type AuthResponse,
   CLOSE_CODES,
   DEFAULT_CHARACTER,
+  type RoomMembersResponse,
   type RoomsResponse,
   type ServerMessage,
 } from '@playground/shared';
@@ -23,6 +24,10 @@ const as = (auth: AuthResponse) => ({
     request(t.app).post(path).set('authorization', `Bearer ${auth.accessToken}`).send(body),
   delete: (path: string) =>
     request(t.app).delete(path).set('authorization', `Bearer ${auth.accessToken}`),
+  patch: (path: string, body: object = {}) =>
+    request(t.app).patch(path).set('authorization', `Bearer ${auth.accessToken}`).send(body),
+  put: (path: string, body: object = {}) =>
+    request(t.app).put(path).set('authorization', `Bearer ${auth.accessToken}`).send(body),
 });
 
 const person = async (email: string, name: string) => {
@@ -164,5 +169,104 @@ describe('rooms', () => {
     }
     const res = await as(owner).post('/rooms', { id: 'room-10', password: 'secret' }).expect(400);
     expect(res.body.code).toBe('ROOM_LIMIT');
+  });
+});
+
+describe('room owner tools', () => {
+  const setUp = async () => {
+    const { invite } = (await as(owner).post('/rooms', { id: 'team', password: 'secret' })).body;
+    await as(guest).post('/rooms/team/join', { invite }).expect(200);
+    return invite as string;
+  };
+
+  it('names and describes the room; everyone in it hears about it; only the owner may', async () => {
+    await setUp();
+    const inside = enter(guest, 'team');
+    await inside.first;
+    await as(guest).patch('/rooms/team', { name: 'Nhóm Thiết kế' }).expect(403);
+    const res = await as(owner)
+      .patch('/rooms/team', { name: '  Nhóm Thiết kế ', description: 'Họp 9h sáng thứ Hai' })
+      .expect(200);
+    expect(res.body.room).toMatchObject({
+      name: 'Nhóm Thiết kế',
+      description: 'Họp 9h sáng thứ Hai',
+    });
+    await new Promise((r) => setTimeout(r, 100));
+    expect(inside.messages.some((m) => m.t === 'roomInfo')).toBe(true);
+    const listed = ((await as(guest).get('/rooms')).body as RoomsResponse).rooms[0];
+    expect(listed).toMatchObject({ id: 'team', name: 'Nhóm Thiết kế' });
+    // An empty name clears it; too long is refused.
+    await as(owner).patch('/rooms/team', { name: '' }).expect(200);
+    expect(((await as(owner).get('/rooms')).body as RoomsResponse).rooms[0]?.name).toBeNull();
+    await as(owner)
+      .patch('/rooms/team', { name: 'x'.repeat(41) })
+      .expect(400);
+  });
+
+  it('changes the password: members stay in, newcomers need the new one', async () => {
+    await setUp();
+    const third = await person('third@example.com', 'Người thứ ba');
+    await as(guest).put('/rooms/team/password', { password: 'moi-moi' }).expect(403);
+    await as(owner).put('/rooms/team/password', { password: 'moi-moi' }).expect(204);
+    await as(guest).post('/rooms/team/join').expect(200);
+    const old = await as(third).post('/rooms/team/join', { password: 'secret' }).expect(403);
+    expect(old.body.code).toBe('WRONG_PASSWORD');
+    await as(third).post('/rooms/team/join', { password: 'moi-moi' }).expect(200);
+  });
+
+  it('a new invite link stops the old one working', async () => {
+    const oldInvite = await setUp();
+    const third = await person('third@example.com', 'Người thứ ba');
+    await as(guest).post('/rooms/team/invite').expect(403);
+    const { invite } = (await as(owner).post('/rooms/team/invite').expect(200)).body;
+    expect(invite).not.toBe(oldInvite);
+    expect((await as(owner).get('/rooms/team/invite')).body.invite).toBe(invite);
+    const stale = await as(third).post('/rooms/team/join', { invite: oldInvite }).expect(403);
+    expect(stale.body.code).toBe('PASSWORD_REQUIRED');
+    await as(third).post('/rooms/team/join', { invite }).expect(200);
+  });
+
+  it('lists members with who is in; taking someone out sends them away until they come back', async () => {
+    const invite = await setUp();
+    const inside = enter(guest, 'team');
+    await inside.first;
+    await as(guest).get('/rooms/team/members').expect(403);
+    const list = (await as(owner).get('/rooms/team/members').expect(200))
+      .body as RoomMembersResponse;
+    expect(list.members.map((m) => [m.name, m.owner, m.online])).toEqual([
+      ['Chủ phòng', true, false],
+      ['Khách', false, true],
+    ]);
+    expect(list.banned).toEqual([]);
+
+    await as(owner).delete(`/rooms/team/members/${owner.user.id}`).expect(403);
+    await as(owner).delete(`/rooms/team/members/${guest.user.id}`).expect(204);
+    expect(await inside.closed).toBe(CLOSE_CODES.removed);
+    const after = (await as(owner).get('/rooms/team/members')).body as RoomMembersResponse;
+    expect(after.members.map((m) => m.name)).toEqual(['Chủ phòng']);
+    // No longer a member: the socket is refused until they come back with the link.
+    expect(await enter(guest, 'team').closed).toBe(CLOSE_CODES.forbidden);
+    await as(guest).post('/rooms/team/join', { invite }).expect(200);
+  });
+
+  it('a banned person is sent away and kept out, even with the link or password, until unbanned', async () => {
+    const invite = await setUp();
+    const inside = enter(guest, 'team');
+    await inside.first;
+    await as(owner).put(`/rooms/team/bans/${guest.user.id}`).expect(204);
+    expect(await inside.closed).toBe(CLOSE_CODES.removed);
+
+    const byLink = await as(guest).post('/rooms/team/join', { invite }).expect(403);
+    expect(byLink.body.code).toBe('BANNED');
+    await as(guest).post('/rooms/team/join', { password: 'secret' }).expect(403);
+    expect(await enter(guest, 'team').closed).toBe(CLOSE_CODES.forbidden);
+    const list = (await as(owner).get('/rooms/team/members')).body as RoomMembersResponse;
+    expect(list.banned.map((b) => b.name)).toEqual(['Khách']);
+
+    await as(owner).delete(`/rooms/team/bans/${guest.user.id}`).expect(204);
+    await as(guest).post('/rooms/team/join', { invite }).expect(200);
+    expect(
+      ((await as(owner).get('/rooms/team/members')).body as RoomMembersResponse).banned,
+    ).toEqual([]);
   });
 });

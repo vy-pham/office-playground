@@ -64,6 +64,8 @@ export const CLOSE_CODES = {
   forbidden: 4403,
   /** The room does not exist (any more). */
   roomGone: 4404,
+  /** The owner took you out of the room (or banned you). */
+  removed: 4410,
 } as const;
 
 const coord = z.number().min(-1000).max(1000);
@@ -258,6 +260,8 @@ export type ServerMessage =
   | { t: 'focus'; focus: FocusView }
   /** Someone took, decorated or gave up a desk in the office: fetch the desks again. */
   | { t: 'desks' }
+  /** The owner renamed the room or changed its description: fetch it again. */
+  | { t: 'roomInfo' }
   /** A pot was brewed, poured from, emptied or cleared away. */
   | { t: 'teapot'; table: string; pot: TeapotView | null }
   /** A game table changed (a move, someone sat down, the dice). */

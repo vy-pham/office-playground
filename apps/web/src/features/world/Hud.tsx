@@ -4,6 +4,7 @@ import {
   MAIN_ROOM,
   moonIllumination,
   moonPhaseName,
+  roomLabel,
   sunTimes,
   type UserView,
 } from '@playground/shared';
@@ -14,7 +15,15 @@ import { useLocale, useT } from '../../i18n';
 import type { MessageKey } from '../../i18n/messages';
 import { APP_NAME } from '../../lib/config';
 import { api } from '../../stores/session';
-import { RoomsPanel, SharePanel, toggleRoomsUi, useRoomsUi } from '../rooms/RoomsPanel';
+import { RoomSettings } from '../rooms/RoomSettings';
+import {
+  RoomsPanel,
+  SharePanel,
+  toggleRoomSettings,
+  toggleRoomsUi,
+  useRoomsUi,
+} from '../rooms/RoomsPanel';
+import { loadRoomInfo, useRoomInfo } from '../rooms/roomInfo';
 import { navigate } from '../rooms/route';
 import { ActionPrompt, Toast } from './ActionPrompt';
 import { ChatPanel, useChatHotkey } from './ChatPanel';
@@ -89,7 +98,14 @@ export function Hud({
   useVoiceHotkey(room);
   // Where you are: the area, and which room (other than the main one).
   const place = t(`area.${usePresence((s) => s.area)}` as MessageKey);
-  const area = room === MAIN_ROOM ? place : `${t('rooms.named', { id: room })} · ${place}`;
+  // The room's name when its owner gave it one.
+  const info = useRoomInfo((s) => (s.room?.id === room ? s.room : null));
+  const roomName = info ? roomLabel(info) : room;
+  const settingsFor = useRoomsUi((s) => s.target);
+  useEffect(() => {
+    void loadRoomInfo(room);
+  }, [room]);
+  const area = room === MAIN_ROOM ? place : `${t('rooms.named', { id: roomName })} · ${place}`;
 
   useEffect(() => {
     const mq = window.matchMedia('(pointer: coarse)');
@@ -115,9 +131,24 @@ export function Hud({
               <RoomsIcon />
               <span className="whitespace-nowrap">{t('rooms.switch')}</span>
               <span className="hidden truncate font-normal opacity-70 sm:inline">
-                {room === MAIN_ROOM ? t('rooms.main') : room}
+                {room === MAIN_ROOM ? t('rooms.main') : roomName}
               </span>
             </button>
+            {info?.owner && (
+              <button
+                type="button"
+                aria-pressed={roomsUi === 'settings'}
+                aria-label={t('roomAdmin.manage')}
+                title={t('roomAdmin.manage')}
+                onClick={() => toggleRoomSettings(info)}
+                className={`flex h-9 items-center gap-1.5 whitespace-nowrap rounded-full px-3 font-semibold text-sm transition ${
+                  roomsUi === 'settings' ? 'bg-ink text-cream' : 'hover:bg-ink/5'
+                }`}
+              >
+                <span aria-hidden>⚙</span>
+                <span className="hidden sm:inline">{t('roomAdmin.manage')}</span>
+              </button>
+            )}
             {room !== MAIN_ROOM && (
               <button
                 type="button"
@@ -150,6 +181,13 @@ export function Hud({
           </Glass>
           {roomsUi === 'rooms' && <RoomsPanel />}
           {roomsUi === 'share' && room !== MAIN_ROOM && <SharePanel room={room} />}
+          {roomsUi === 'settings' && settingsFor && (
+            <RoomSettings
+              key={settingsFor.id}
+              room={settingsFor}
+              onClose={() => useRoomsUi.setState({ open: null, target: null })}
+            />
+          )}
           {!roomsUi && <Minimap />}
         </div>
       </div>
@@ -397,6 +435,19 @@ function ConnectionNotice() {
   const t = useT();
   const status = usePresence((s) => s.status);
   if (status === 'online' || status === 'offline') return null;
+  if (status === 'removed') {
+    return (
+      <Glass
+        className="pointer-events-auto flex animate-rise items-center gap-3 py-2 pr-2 pl-5 text-sm"
+        role="status"
+      >
+        {t('roomAdmin.youWereRemoved')}
+        <Button variant="dark" className="h-9 px-4" onClick={() => navigate(MAIN_ROOM)}>
+          {t('rooms.backToMain')}
+        </Button>
+      </Glass>
+    );
+  }
   if (status === 'roomGone') {
     return (
       <Glass

@@ -4,6 +4,7 @@ import {
   type RoomInviteResponse,
   type RoomsResponse,
   type RoomView,
+  roomLabel,
 } from '@playground/shared';
 import { type FormEvent, useEffect, useState } from 'react';
 import { create } from 'zustand';
@@ -12,10 +13,20 @@ import { errorText, useT } from '../../i18n';
 import { api } from '../../stores/session';
 import { inviteLink, navigate, useRoute } from './route';
 
-/** Which rooms popover is open over the world. */
-export const useRoomsUi = create<{ open: 'rooms' | 'share' | null }>(() => ({ open: null }));
+/** Which rooms popover is open over the world (and which room the settings are for). */
+export const useRoomsUi = create<{
+  open: 'rooms' | 'share' | 'settings' | null;
+  target: RoomView | null;
+}>(() => ({ open: null, target: null }));
 export const toggleRoomsUi = (which: 'rooms' | 'share') =>
   useRoomsUi.setState((s) => ({ open: s.open === which ? null : which }));
+/** The owner's tools for a room (toggles when it is already open for that room). */
+export const toggleRoomSettings = (room: RoomView) =>
+  useRoomsUi.setState((s) =>
+    s.open === 'settings' && s.target?.id === room.id
+      ? { open: null, target: null }
+      : { open: 'settings', target: room },
+  );
 
 const FIELD =
   'h-10 w-full min-w-0 rounded-full border border-ink/10 bg-white/70 px-4 text-ink text-sm placeholder:text-muted-dark/70 focus:border-ink/30 focus:outline-none';
@@ -59,8 +70,15 @@ export function RoomsPanel() {
         {data?.rooms.map((r) => (
           <RoomRow
             key={r.id}
-            name={r.id}
-            detail={r.owner ? t('rooms.yours') : t('rooms.by', { name: r.ownerName })}
+            name={roomLabel(r)}
+            detail={[
+              r.name ? r.id : null,
+              r.owner ? t('rooms.yours') : t('rooms.by', { name: r.ownerName }),
+            ]
+              .filter(Boolean)
+              .join(' · ')}
+            description={r.description}
+            onManage={r.owner ? () => toggleRoomSettings(r) : undefined}
             locked={!r.member}
             online={r.online}
             here={current === r.id}
@@ -97,6 +115,8 @@ export function RoomsPanel() {
 function RoomRow({
   name,
   detail,
+  description,
+  onManage,
   online,
   locked,
   here,
@@ -105,6 +125,8 @@ function RoomRow({
 }: {
   name: string;
   detail: string;
+  description?: string | null;
+  onManage?: () => void;
   online?: number;
   locked?: boolean;
   here: boolean;
@@ -124,7 +146,19 @@ function RoomRow({
           {detail}
           {online !== undefined && ` · ${t('rooms.online', { n: String(online) })}`}
         </span>
+        {description && (
+          <span className="block truncate text-muted-dark/80 text-xs italic">{description}</span>
+        )}
       </span>
+      {onManage && !confirming && (
+        <button
+          type="button"
+          className="h-8 rounded-full px-3 font-semibold text-muted-dark text-xs hover:bg-ink/5 hover:text-ink"
+          onClick={onManage}
+        >
+          {t('roomAdmin.manage')}
+        </button>
+      )}
       {onDelete &&
         (confirming ? (
           <button
