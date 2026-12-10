@@ -2,7 +2,7 @@
 
 A cozy low-poly 3D world for remote teams, running in the browser and as an iOS/Android app. Make a chibi character, walk around a Vietnamese-style garden, have tea, go fishing, play folk board games, work at your own desk, join meetings, and talk by voice with the people standing near you.
 
-**Live demo:** https://office-playground-seven.vercel.app (sign in with a one-time code sent to your email; the free API server may need about a minute to wake up).
+**Live demo:** https://office.phamgiavy.com (sign in with a one-time code sent to your email).
 
 ![Main courtyard](docs/images/courtyard.jpg)
 
@@ -59,6 +59,7 @@ A cozy low-poly 3D world for remote teams, running in the browser and as an iOS/
 ![Map](docs/images/map.jpg)
 
 **Getting around**
+
 - **Click to walk.** A* pathfinding runs on a 0.5 m grid, and the path is smoothed.
 - **Keyboard:** WASD or the arrow keys; hold Shift to run.
 - **Touch:** a joystick, plus one-finger rotate and pinch zoom.
@@ -66,6 +67,7 @@ A cozy low-poly 3D world for remote teams, running in the browser and as an iOS/
 - **Collisions** slide along walls, and trees that block the camera fade out.
 
 **Map and areas**
+
 - Gates lead to other areas, with a fade and a title card.
 - The **map** (M) shows all six areas with everyone as a dot. Click anywhere to walk there, even in another area.
 - An **onboarding tour** (9 steps) teaches movement, objects, chat, emotes, the map, status and rooms. Each step finishes when you do the action.
@@ -75,6 +77,7 @@ A cozy low-poly 3D world for remote teams, running in the browser and as an iOS/
 All interactions use one shared framework: data in `packages/shared/src/world/interactions.ts`, with range checks on the server. Press F or 1/2/3, or click the object.
 
 **Objects**
+
 - Sit on stone benches.
 - Switch the lanterns on and off for everyone.
 - Hug a tree, pick up a leaf, or kick a tree to drop an apple. The first player to grab the apple gets it.
@@ -83,6 +86,7 @@ All interactions use one shared framework: data in `packages/shared/src/world/in
 - Check everyone's local time on the clock.
 
 **Animals** (simulated on the server at 10 Hz)
+
 - **Dog:** follows people and fetches sticks you throw.
 - **Cat:** naps on empty benches; pick it up or shoo it away to sit.
 - **Birds:** perch and peck, scatter when you come close, and flock to seed you scatter.
@@ -103,6 +107,7 @@ All interactions use one shared framework: data in `packages/shared/src/world/in
 ![Lotus lake](docs/images/lake.jpg)
 
 **Fishing**
+
 - Cast at one of 4 spots, wait for the bobber to sink, then strike in time.
 - Rarer fish give you less time: from 1.2 s down to 0.65 s.
 - 8 species, each with a random weight.
@@ -119,23 +124,25 @@ All interactions use one shared framework: data in `packages/shared/src/world/in
 - Anyone in the area can watch; sit at an empty seat to play.
 - Every move is validated on the server (`packages/shared/src/games/`).
 
-| Game                 | Rules                                                                                   |
-| -------------------- | --------------------------------------------------------------------------------------- |
-| **Ô ăn quan**        | Mancala-style sowing in either direction, chain captures, 10-point "mandarin" squares   |
-| **Cờ caro**          | Gomoku on a 15×15 board, five in a row wins                                             |
-| **Cờ gánh**          | 5×5 capture game: you capture by flanking or by blocking                                  |
-| **Bầu cua cá cọp**   | Multiplayer dice betting with play points: 100 per day, bets of 1/5/10, a daily scoreboard |
+| Game               | Rules                                                                                      |
+| ------------------ | ------------------------------------------------------------------------------------------ |
+| **Ô ăn quan**      | Mancala-style sowing in either direction, chain captures, 10-point "mandarin" squares      |
+| **Cờ caro**        | Gomoku on a 15×15 board, five in a row wins                                                |
+| **Cờ gánh**        | 5×5 capture game: you capture by flanking or by blocking                                   |
+| **Bầu cua cá cọp** | Multiplayer dice betting with play points: 100 per day, bets of 1/5/10, a daily scoreboard |
 
 ### Office: personal desks, focus table, meeting room
 
 ![Office](docs/images/office.jpg)
 
 **Personal desks**
+
 - Sit at a desk and **claim it**. It gets a brass name plate that everyone can see.
 - Decorate it with up to 3 items: plant, cactus, coffee, photo, lamp, books, rubber duck, globe.
 - Saved in Postgres.
 
 **Focus table**
+
 - A shared **pomodoro** of 25 minutes of focus and 5 minutes of break.
 - The tomato timer in the middle turns red during focus and green during breaks.
 - Your status switches to "Focusing" by itself, and a chime marks each phase change.
@@ -199,6 +206,7 @@ All interactions use one shared framework: data in `packages/shared/src/world/in
 ![Night](docs/images/night.jpg)
 
 **Sky**
+
 - Sun and moon positions, moon phase, and sunrise and sunset times are calculated astronomically for the office location (Ho Chi Minh City by default).
 - Lighting and shadows follow the sun. At night you get moonlight, stars and glowing lanterns.
 - **Preview another time:** add `?time=18:30` or `?time=2026-12-24T21:00`. Add `&speed=600` to fast-forward.
@@ -218,24 +226,29 @@ All interactions use one shared framework: data in `packages/shared/src/world/in
 ### Social features
 
 **Chat**
+
 - Area chat, plus a room-wide channel you can switch on or off.
 - Speech bubbles appear over heads, and the server rate-limits spam.
 
 **People and presence**
+
 - A **People** list: click someone to walk to them.
 - Opening a new tab hands the session over from the old one.
 - Reloading puts you back where you were.
 
 **Emotes (R)**
+
 - Wave, clap, heart, laugh, thumbs up, celebrate.
 - Your character animates and an emoji floats up for everyone in the area.
 
 **Work status**
+
 - Options: Working, Focusing, In a meeting, Break, each with a note and an optional timer.
 - Status turns to Away by itself after 5 idle minutes.
 - Idle "Working" characters exercise on their own.
 
 **Other**
+
 - **Colleague bots:** optional server-side bots wander, sit, drink tea and chat so the shared room feels alive. They go through the same code paths as real players, so the server validates them too.
 - **Ambient sound:** generated with WebAudio. Birds and cicadas by day, crickets at night, water near the lake.
 
@@ -250,10 +263,12 @@ All interactions use one shared framework: data in `packages/shared/src/world/in
 ![Mobile](docs/images/mobile.jpg)
 
 **Mobile browser**
+
 - Joystick, swipe to orbit, pinch to zoom.
 - The toolbar scrolls when it is too wide, and the greeting card shrinks to fit.
 
 **Native app** (iOS/Android, built with Capacitor)
+
 - Refresh tokens are kept in the **Keychain / Keystore**.
 - **Push notifications** (FCM / APNs) when someone @mentions you or pins a note in your room.
 - Deep-link invites, Android back-button handling, and safe-area insets.
@@ -262,18 +277,18 @@ All interactions use one shared framework: data in `packages/shared/src/world/in
 
 ## Tech stack
 
-| Layer        | Technology                                                                                 |
-| ------------ | ------------------------------------------------------------------------------------------ |
-| Language     | TypeScript everywhere, pnpm monorepo                                                       |
-| Web client   | React 19, Vite, **React Three Fiber** + drei (three.js), Zustand, Tailwind CSS 4          |
-| Server       | Node.js, Express 5, **WebSocket (`ws`)** realtime hub with authoritative simulation       |
-| Data         | PostgreSQL + **Drizzle ORM** (PGlite embedded Postgres for dev/tests), migrations          |
-| Shared       | zod schemas, world layout, collision, pathfinding, game rules shared by client and server |
-| Auth         | Email one-time code, short-lived JWT access tokens, rotating refresh tokens               |
-| Voice/video  | LiveKit (spatial voice per area, screen share in the meeting room)                         |
-| Mobile       | Capacitor (iOS/Android), FCM HTTP v1 and APNs push                                         |
-| Quality      | Vitest, Playwright end-to-end checks, Biome lint/format, strict typecheck                  |
-| Hosting      | Vercel (web), Render (API), Neon (Postgres), Resend (email)                                |
+| Layer       | Technology                                                                                |
+| ----------- | ----------------------------------------------------------------------------------------- |
+| Language    | TypeScript everywhere, pnpm monorepo                                                      |
+| Web client  | React 19, Vite, **React Three Fiber** + drei (three.js), Zustand, Tailwind CSS 4          |
+| Server      | Node.js, Express 5, **WebSocket (`ws`)** realtime hub with authoritative simulation       |
+| Data        | PostgreSQL + **Drizzle ORM** (PGlite embedded Postgres for dev/tests), migrations         |
+| Shared      | zod schemas, world layout, collision, pathfinding, game rules shared by client and server |
+| Auth        | Email one-time code, short-lived JWT access tokens, rotating refresh tokens               |
+| Voice/video | LiveKit (spatial voice per area, screen share in the meeting room)                        |
+| Mobile      | Capacitor (iOS/Android), FCM HTTP v1 and APNs push                                        |
+| Quality     | Vitest, Playwright end-to-end checks, Biome lint/format, strict typecheck                 |
+| Hosting     | Vercel (web), Render (API), Neon (Postgres), Resend (email)                               |
 
 ## Architecture
 
@@ -288,6 +303,7 @@ docs/        roadmap, e2e checklist, screenshots
 ```
 
 **The server is authoritative**
+
 - Each (room, area) pair is an in-memory `Room` on the server. It handles:
   - movement limits;
   - interaction range checks;
@@ -297,13 +313,16 @@ docs/        roadmap, e2e checklist, screenshots
 - The client only sends intents, such as `move`, `interact`, `say` or `answer`.
 
 **Shared code**
+
 - `packages/shared` holds the world data (props, seats, gates, footprints) and the realtime protocol. Client and server use the same collision and validation code.
 
 **Protocol**
+
 - Messages are JSON over a single WebSocket at `/ws`, validated with zod. See `packages/shared/src/realtime.ts`.
 - Before closing a socket, the server sends a `bye` message with the close code, because some proxies drop close frames.
 
 **Persistence**
+
 - Postgres stores users, characters, status, rooms and bans, desks, catches, notes and push tokens.
 - Live world state stays in memory, so the server runs as a single instance.
 
@@ -336,15 +355,15 @@ pnpm dev
 - The server falls back to PGlite, an embedded Postgres that keeps data in memory, and **prints login codes to its log**.
 - To keep data between restarts, set `PGLITE_DIR=.data/pglite`.
 
-| Command                        | What it does                                              |
-| ------------------------------ | --------------------------------------------------------- |
-| `pnpm dev`                     | Run the API and the web app                               |
-| `pnpm test`                    | Tests (the server uses PGlite, no Docker needed)          |
-| `pnpm typecheck`               | Type check                                                |
-| `pnpm lint` / `pnpm format`    | Biome                                                     |
-| `pnpm build`                   | Production build                                          |
+| Command                        | What it does                                                      |
+| ------------------------------ | ----------------------------------------------------------------- |
+| `pnpm dev`                     | Run the API and the web app                                       |
+| `pnpm test`                    | Tests (the server uses PGlite, no Docker needed)                  |
+| `pnpm typecheck`               | Type check                                                        |
+| `pnpm lint` / `pnpm format`    | Biome                                                             |
+| `pnpm build`                   | Production build                                                  |
 | `pnpm db:generate`             | Generate a migration after editing `apps/server/src/db/schema.ts` |
-| `pnpm infra:up` / `infra:down` | Start / stop Postgres, Mailpit and LiveKit                |
+| `pnpm infra:up` / `infra:down` | Start / stop Postgres, Mailpit and LiveKit                        |
 
 Migrations run automatically when the server starts. Manual end-to-end scenarios are listed in [docs/e2e-checklist.md](docs/e2e-checklist.md).
 
@@ -365,11 +384,13 @@ Migrations run automatically when the server starts. Manual end-to-end scenarios
 5. `POST /auth/logout { refreshToken }`.
 
 **Storage**
+
 - Login codes are stored as an HMAC and refresh tokens as SHA-256.
 - Access tokens live only in memory.
 - Refresh tokens are kept in localStorage on the web and in the Keychain / Keystore in the mobile apps.
 
 **Other endpoints**
+
 - Profile: `/me`, `/me/character`, `/me/status`, `/me/push-token`.
 - Rooms: `/rooms`, `/rooms/:id/join`, `/rooms/:id/invite`, `/rooms/:id/desks/:desk`.
 - Voice: `/rooms/:id/voice-token`.
@@ -379,11 +400,13 @@ Migrations run automatically when the server starts. Manual end-to-end scenarios
 See [apps/server/.env.example](apps/server/.env.example).
 
 **Required in production** (`NODE_ENV=production`)
+
 - `JWT_SECRET` (at least 32 characters)
 - `DATABASE_URL`
 - `SMTP_URL`
 
 **Optional**
+
 - `ALLOWED_EMAIL_DOMAINS=company.com`: only allow company email addresses to sign in.
 - `CORS_ORIGINS`: add `capacitor://localhost,https://localhost` for the mobile apps.
 - `LIVEKIT_URL`, `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET`: turn on voice. Without them the Voice button is hidden.
@@ -393,25 +416,22 @@ See [apps/server/.env.example](apps/server/.env.example).
 
 ## Deployment
 
-**Vercel (web)**
-- Project root is `apps/web`; see [apps/web/vercel.json](apps/web/vercel.json).
-- Every push to `main` deploys to production, and every PR gets a preview.
-- Set `VITE_API_URL=https://<api>.onrender.com`.
+Everything runs on one VPS (Singapore). [.github/workflows/deploy.yml](.github/workflows/deploy.yml) runs on every push to `main`:
 
-**Render (API)**
-- Build: `pnpm install --frozen-lockfile --prod=false && pnpm --filter @playground/server build`
-- Start: `node apps/server/dist/main.js`
-- Environment variables:
-  - `NODE_ENV=production`, `NODE_VERSION=24`, `TRUST_PROXY=1`
-  - `MIGRATIONS_DIR=apps/server/drizzle`
-  - `JWT_SECRET`, `DATABASE_URL`, `SMTP_URL`, `MAIL_FROM`, `CORS_ORIGINS`
+- Builds the web app (`VITE_API_URL=https://api-office.phamgiavy.com`) and the server image from [apps/server/Dockerfile](apps/server/Dockerfile) on GitHub's runners. The VPS never builds.
+- Ships the image over SSH (`docker save | docker load`) and the web files with rsync, then restarts the server with Docker Compose and checks `/health`.
+- Repository secrets: `VPS_HOST`, `VPS_SSH_KEY`, `VPS_KNOWN_HOSTS`.
+
+**On the VPS**
+
+- nginx serves the web app (office.phamgiavy.com) and proxies the API and WebSocket (api-office.phamgiavy.com). HTTPS comes from certbot.
+- Postgres runs in Docker next to the server. Migrations run when the server starts (`MIGRATIONS_DIR=/app/drizzle`).
+- The server's `.env` sets `NODE_ENV=production`, `TRUST_PROXY=1`, `JWT_SECRET`, `DATABASE_URL`, `SMTP_URL`, `MAIL_FROM` and `CORS_ORIGINS`.
 - Run **one instance**, because the world state lives in memory.
 
-**Neon (Postgres)**
-- Use a direct connection with `sslmode=verify-full`.
-
 **Resend (email)**
-- Render's free plan blocks SMTP ports 25, 465 and 587, so use port 2587: `smtp://resend:<API_KEY>@smtp.resend.com:2587`.
+
+- Use port 2587: `smtp://resend:<API_KEY>@smtp.resend.com:2587`.
 
 ## Mobile app build
 
@@ -431,6 +451,7 @@ CAP_SERVER_URL=http://<LAN-IP>:5173 pnpm exec cap run android
 **App id:** `com.officeplayground.app` by default. To change it, set `CAP_APP_ID` before the first `cap sync`.
 
 **Push notifications**
+
 - **Android:** add `google-services.json` to `apps/web/android/app/`. Don't commit it. Don't build with `VITE_PUSH=1` without this file.
 - **iOS:** turn on the Push Notifications capability in Xcode, then set the APNs variables on the server.
 
