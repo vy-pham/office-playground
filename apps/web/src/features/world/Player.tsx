@@ -19,11 +19,13 @@ import type { Group, Mesh } from 'three';
 import { useSession } from '../../stores/session';
 import { CharacterModel, type CharacterMotion } from '../character/CharacterModel';
 import { EMOTE_SECONDS } from '../character/poses';
+import { bodyPose, easeBody } from './body';
 import { nowSeconds } from './fx';
 import { camera, cancelRoute, goTo, player, readMove, route, useWorldUi } from './input';
 import { arrive, focusAt } from './interact';
 import { setAnchor } from './labels';
 import { reportPose, standUp, travel, usePresence } from './presence';
+import { SwimRipple } from './props/Spa';
 import { setRendered } from './rendered';
 
 const WALK_SPEED = 3.2;
@@ -125,6 +127,8 @@ const turnTowards = (from: number, to: number, k: number) => {
 export function Player({ character }: { character: Character }) {
   const group = useRef<Group>(null);
   const motion = useRef<CharacterMotion>({ speed: 0 });
+  const inner = useRef<Group>(null);
+  const swimming = useRef(false);
   const state = useRef({ x: player.x, z: player.z, vx: 0, vz: 0, facing: player.facing });
 
   // castShadow does not inherit: switch it on for every mesh of the (re)built character.
@@ -207,7 +211,10 @@ export function Player({ character }: { character: Character }) {
     }
     player.x = s.x;
     player.z = s.z;
-    setAnchor('self', s.x, player.seat ? 1.85 : 2.1, s.z);
+    const body = bodyPose(player.area, player.seat, s);
+    easeBody(inner.current, body, dt);
+    swimming.current = body.wet && !player.seat;
+    setAnchor('self', s.x, body.label, s.z);
     // Speed actually achieved (zero when pushing against a wall), drives the walk cycle.
     motion.current.speed = dt > 0 ? moved / dt : 0;
 
@@ -219,15 +226,19 @@ export function Player({ character }: { character: Character }) {
     const emote = player.emote;
     if (emote && nowSeconds() - emote.start > EMOTE_SECONDS[emote.kind]) player.emote = null;
     motion.current.action = player.emote;
-    motion.current.sitting = !!player.seat;
+    motion.current.sitting = body.sitting;
+    motion.current.sleeping = body.sleeping;
     motion.current.carry = carryOf(player.holding);
     motion.current.dripping = !!player.cup && Date.now() < player.cup.readyAt;
     motion.current.fishing = !!player.fishing;
     motion.current.bite = !!player.fishing && Date.now() >= player.fishing.biteAt;
     motion.current.fishColor = player.fish ? FISH_INFO[player.fish.species].color : null;
-    motion.current.mood = usePresence.getState().selfAway
-      ? 'away'
-      : (useSession.getState().user?.status.kind ?? null);
+    motion.current.mood =
+      body.wet || body.lying
+        ? null
+        : usePresence.getState().selfAway
+          ? 'away'
+          : (useSession.getState().user?.status.kind ?? null);
 
     if (moving) {
       s.facing = turnTowards(s.facing, Math.atan2(wx, wz), Math.min(1, dt * TURN));
@@ -277,7 +288,10 @@ export function Player({ character }: { character: Character }) {
 
   return (
     <group ref={group} position={[player.x, 0, player.z]}>
-      <CharacterModel character={character} motion={motion} />
+      <group ref={inner}>
+        <CharacterModel character={character} motion={motion} />
+      </group>
+      <SwimRipple on={swimming} />
     </group>
   );
 }

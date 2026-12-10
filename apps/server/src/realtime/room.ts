@@ -4,6 +4,7 @@ import {
   AREA_SPAWNS,
   AREA_WORLDS,
   type AreaId,
+  ASK_TIMEOUT_MS,
   areaAt,
   BAG_SIZE,
   type CatchView,
@@ -20,6 +21,7 @@ import {
   FISHING_SPOTS,
   fortuneFor,
   type GameView,
+  groupSeats,
   type Interactable,
   inReach,
   interactableById,
@@ -36,6 +38,7 @@ import {
   REACTION_GAP_MS,
   type SeatSpot,
   type ServerMessage,
+  seatGroup,
   seatPose,
   standPoint,
   tetInfo,
@@ -89,6 +92,8 @@ const REMEMBER_POSITION_MS = 30 * 60_000;
 const ACTION_GAP_MS = 300;
 /** Positions lag a little behind the client; allow this much extra reach (m). */
 const REACH_SLACK = 0.8;
+/** How close (m) to the free place someone who asked must still be when told yes. */
+const ASK_REACH = 4;
 
 export interface Client {
   ws: WebSocket;
@@ -140,6 +145,10 @@ export class Room {
   /** The office's shared pomodoro (only the office has the table). */
   readonly focus: FocusTable | null;
   private readonly world: CollisionWorld;
+  /** Asking to join someone in a tub or bed, by who asks: the free place and who decides. */
+  private readonly asks = new Map<string, { seat: string; host: string; at: number }>();
+  /** When each person got into their tub or bed (the first one in decides who joins). */
+  private readonly inSince = new Map<string, number>();
 
   constructor(
     /** The playground room this area belongs to. */
@@ -234,6 +243,7 @@ export class Room {
     // A replaced connection is no longer registered; its successor keeps the avatar.
     if (this.clients.get(id) !== client) return;
     this.clients.delete(id);
+    this.dropAsks(id);
     this.things.leaveSeat(id);
     // A drink is just set down; a stick or cat is dropped where they stood.
     const drink = isDrink(client.view.holding);
@@ -321,6 +331,8 @@ export class Room {
         client.lastReactAt = now;
         this.broadcast({ t: 'react', id: client.view.id, kind: msg.kind });
         return;
+      case 'answer':
+        return this.onAnswer(client, msg.from, msg.yes);
       case 'voice':
         if (client.view.voice !== msg.state) {
           client.view.voice = msg.state;
@@ -375,20 +387,19 @@ export class Room {
 
     switch (action) {
       case 'sit': {
+        // Someone is already in this tub or bed: ask them first.
+        const group = seatGroup(id);
+        if (group && seatGroup(v.seat) !== group) {
+          const host = this.hostOf(group);
+          if (host) return this.ask(client, group, host, now, fail);
+        }
         const occupant = this.things.seats.get(id);
         if (occupant?.startsWith('cat:')) return fail('CAT_ON_SEAT');
         if (occupant && occupant !== v.id) return fail('SEAT_TAKEN');
         const desk = deskOfSeat(id);
         const owner = desk ? this.deskOwner?.(desk) : undefined;
         if (owner && owner !== v.id) return fail('DESK_TAKEN');
-        this.things.leaveSeat(v.id);
-        this.things.seats.set(id, v.id);
-        const pose = seatPose(thing as SeatSpot, v);
-        Object.assign(v, { x: round(pose.x), z: round(pose.z), facing: round(pose.facing) });
-        v.speed = 0;
-        v.seat = id;
-        client.dirty = false;
-        this.broadcast({ t: 'update', player: v });
+        this.sitDown(client, thing as SeatSpot);
         return;
       }
       case 'toggle':
@@ -719,10 +730,128 @@ export class Room {
     this.broadcast(msg);
   }
 
+  /** Onto a seat (or into a tub or bed): everyone sees them there. */
+  private sitDown(client: Client, seat: SeatSpot) {
+    const v = client.view;
+    const was = seatGroup(v.seat);
+    if (was && was !== seatGroup(seat.id)) this.dropAsks(v.id);
+    this.things.leaveSeat(v.id);
+    this.things.seats.set(seat.id, v.id);
+    if (seatGroup(seat.id) && was !== seatGroup(seat.id)) this.inSince.set(v.id, this.now());
+    const pose = seatPose(seat, v);
+    Object.assign(v, { x: round(pose.x), z: round(pose.z), facing: round(pose.facing) });
+    v.speed = 0;
+    v.seat = seat.id;
+    client.dirty = false;
+    this.broadcast({ t: 'update', player: v });
+  }
+
+  /** Who is in a tub or bed, the first one in first (cats do not count). */
+  private occupants(group: string): string[] {
+    const ids = groupSeats(group).flatMap((s) => {
+      const who = this.things.seats.get(s.id);
+      return who && !who.startsWith('cat:') ? [who] : [];
+    });
+    return ids.sort((a, b) => (this.inSince.get(a) ?? 0) - (this.inSince.get(b) ?? 0));
+  }
+
+  /** The one who decides who joins a tub or bed: the first one in. */
+  private hostOf(group: string): string | undefined {
+    return this.occupants(group)[0];
+  }
+
+  private freePlace(group: string): SeatSpot | undefined {
+    return groupSeats(group).find((s) => !this.things.seats.get(s.id));
+  }
+
+  /** Asks the first one in a tub or bed to let `client` join them. */
+  private ask(
+    client: Client,
+    group: string,
+    host: string,
+    now: number,
+    fail: (code: ActionError) => void,
+  ) {
+    const v = client.view;
+    const place = this.freePlace(group);
+    const hostClient = this.clients.get(host);
+    if (!place || !hostClient) return fail('SEAT_TAKEN');
+    if (this.asks.has(v.id)) return fail('ASKING');
+    this.asks.set(v.id, { seat: place.id, host, at: now });
+    this.send(hostClient, { t: 'ask', from: v.id, name: v.name, seat: place.id });
+    this.send(client, { t: 'asking', seat: place.id, name: hostClient.view.name });
+  }
+
+  /** The first one in a tub or bed says yes or no to someone who asked. */
+  private onAnswer(client: Client, from: string, yes: boolean) {
+    const request = this.asks.get(from);
+    if (!request || request.host !== client.view.id) return;
+    this.asks.delete(from);
+    const asker = this.clients.get(from);
+    if (!asker) return;
+    const name = client.view.name;
+    if (!yes) return this.send(asker, { t: 'answered', yes: false, name });
+    // Still room, the host still in, and the one asking still standing close by.
+    const group = seatGroup(request.seat);
+    const place = group ? this.freePlace(group) : undefined;
+    const a = asker.view;
+    const fits =
+      !!place &&
+      seatGroup(client.view.seat) === group &&
+      !a.seat &&
+      !a.fishing &&
+      Math.hypot(a.x - place.x, a.z - place.z) < ASK_REACH;
+    if (!place || !fits)
+      return this.send(asker, { t: 'answered', yes: false, name, expired: true });
+    this.sitDown(asker, place);
+    this.send(asker, { t: 'answered', yes: true, name });
+  }
+
+  /**
+   * `userId` left (or got out of their tub or bed): their own request is withdrawn, and
+   * requests waiting on them as the first one in are off.
+   */
+  private dropAsks(userId: string) {
+    this.inSince.delete(userId);
+    const own = this.asks.get(userId);
+    if (own) {
+      this.asks.delete(userId);
+      const host = this.clients.get(own.host);
+      if (host) this.send(host, { t: 'askGone', from: userId });
+    }
+    for (const [from, request] of this.asks) {
+      if (request.host !== userId) continue;
+      this.asks.delete(from);
+      const asker = this.clients.get(from);
+      const name = this.clients.get(userId)?.view.name ?? '';
+      if (asker) this.send(asker, { t: 'answered', yes: false, name, expired: true });
+    }
+  }
+
+  /** Requests nobody answered in time. */
+  private expireAsks(now: number) {
+    for (const [from, request] of this.asks) {
+      if (now - request.at < ASK_TIMEOUT_MS) continue;
+      this.asks.delete(from);
+      const host = this.clients.get(request.host);
+      if (host) this.send(host, { t: 'askGone', from });
+      const asker = this.clients.get(from);
+      if (asker) {
+        this.send(asker, {
+          t: 'answered',
+          yes: false,
+          name: host?.view.name ?? '',
+          expired: true,
+        });
+      }
+    }
+  }
+
   private onStand(client: Client, now: number) {
     const v = client.view;
     if (!v.seat) return;
     const seat = interactableById(v.seat) as SeatSpot | undefined;
+    if (seatGroup(v.seat)) this.dropAsks(v.id);
     this.things.leaveSeat(v.id);
     v.seat = null;
     if (seat) {
@@ -811,6 +940,7 @@ export class Room {
   /** Ten times a second: people's moves, then the animals (only while someone is here). */
   tick() {
     this.flushMoves();
+    if (this.asks.size > 0) this.expireAsks(this.now());
     // Even with nobody left, so the table is reset for whoever comes next.
     const focus = this.focus?.update(this.things.seats.keys());
     if (focus) this.broadcast({ t: 'focus', focus });

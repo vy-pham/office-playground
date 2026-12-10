@@ -26,16 +26,18 @@ describe('areas', () => {
     }
   });
 
-  it('the courtyard leads to the tea clearing, the lake, the play yard and the office; all lead back', () => {
+  it('the courtyard leads to the tea clearing, the lake, the play yard, the office and khu nghỉ; all lead back', () => {
     const links = AREA_IDS.flatMap((a) => AREA_EXITS[a].map((e) => `${a}>${e.to}`)).sort();
     expect(links).toEqual([
       'courtyard>games',
       'courtyard>lake',
       'courtyard>office',
+      'courtyard>spa',
       'courtyard>tea',
       'games>courtyard',
       'lake>courtyard',
       'office>courtyard',
+      'spa>courtyard',
       'tea>courtyard',
     ]);
   });

@@ -41,6 +41,9 @@ export const REACTION_EMOJI: Record<Reaction, string> = {
 /** One reaction per this long at most (ms); more are ignored. */
 export const REACTION_GAP_MS = 800;
 
+/** How long a request to join someone in a tub or bed waits for an answer. */
+export const ASK_TIMEOUT_MS = 30_000;
+
 /** How often a walking client reports its position, and the server broadcasts moves. */
 export const MOVE_INTERVAL_MS = 100;
 export const CHAT_MAX_LENGTH = 200;
@@ -110,6 +113,8 @@ export const ClientMessageSchema = z.discriminatedUnion('t', [
   z.object({ t: z.literal('game'), table: z.string().min(1).max(40), op: GameOpSchema }),
   /** A quick reaction (wave, clap…) everyone around sees. */
   z.object({ t: z.literal('react'), kind: z.enum(REACTIONS) }),
+  /** In a tub or bed: let someone who asked join you, or not. */
+  z.object({ t: z.literal('answer'), from: z.string().min(1).max(64), yes: z.boolean() }),
 ]);
 export type ClientMessage = z.infer<typeof ClientMessageSchema>;
 
@@ -199,6 +204,8 @@ export interface Emote {
 
 export type ActionError =
   | 'RATE_LIMITED'
+  /** Already asking to join someone in a tub or bed: wait for the answer. */
+  | 'ASKING'
   | 'SEAT_TAKEN'
   | 'CAT_ON_SEAT'
   | 'HANDS_FULL'
@@ -262,6 +269,14 @@ export type ServerMessage =
   | { t: 'desks' }
   /** The owner renamed the room or changed its description: fetch it again. */
   | { t: 'roomInfo' }
+  /** To the first one in a tub or bed: someone asks to join (answer with `answer`). */
+  | { t: 'ask'; from: string; name: string; seat: string }
+  /** To the host: that request was withdrawn, timed out or no longer fits. */
+  | { t: 'askGone'; from: string }
+  /** To the one asking: waiting for `name` (the first one in). */
+  | { t: 'asking'; seat: string; name: string }
+  /** To the one asking: the answer (`expired`: nobody answered in time, or it no longer fits). */
+  | { t: 'answered'; yes: boolean; name: string; expired?: boolean }
   /**
    * Sent just before the server closes the socket, with the close code. Some proxies drop
    * the close frame itself, so the client acts on this instead.

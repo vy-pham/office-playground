@@ -10,7 +10,9 @@ import {
   GARDEN_BOUNDS,
   LAKE_AREA,
   OFFICE_AREA,
+  POOL,
   PROP_OBSTACLES,
+  SPA_AREA,
   TEA_AREA,
   type Vec2,
 } from '@playground/shared';
@@ -57,7 +59,7 @@ function goToward(p: Vec2) {
 /** The ground, drawn once: forest, the three areas, paths, water and what stands about. */
 function drawGround(
   ctx: CanvasRenderingContext2D,
-  labels: Record<'yard' | 'tea' | 'lake' | 'games' | 'office', string>,
+  labels: Record<'yard' | 'tea' | 'lake' | 'games' | 'office' | 'spa', string>,
   here: AreaId,
 ) {
   ctx.fillStyle = '#6f8a5c';
@@ -94,6 +96,8 @@ function drawGround(
       ctx.fillRect(px(p.x - p.w / 2), py(p.z - p.d / 2), p.w * SCALE, p.d * SCALE);
     }
   }
+  ctx.fillStyle = '#79c3d3';
+  ctx.fillRect(px(POOL.x - POOL.w / 2), py(POOL.z - POOL.d / 2), POOL.w * SCALE, POOL.d * SCALE);
   ctx.font = '600 11px system-ui, sans-serif';
   ctx.textAlign = 'center';
   ctx.lineWidth = 3;
@@ -108,6 +112,7 @@ function drawGround(
   label(labels.lake, (LAKE_AREA.minX + LAKE_AREA.maxX) / 2, LAKE_AREA.maxZ - 1.5);
   label(labels.games, (GAMES_AREA.minX + GAMES_AREA.maxX) / 2, GAMES_AREA.minZ + 2.5);
   label(labels.office, (OFFICE_AREA.minX + OFFICE_AREA.maxX) / 2, OFFICE_AREA.maxZ - 1.5);
+  label(labels.spa, (SPA_AREA.minX + SPA_AREA.maxX) / 2, SPA_AREA.maxZ - 1.5);
   // The other areas are greyed out: you only see who is where you are.
   ctx.fillStyle = 'rgba(40, 46, 42, 0.35)';
   for (const [id, a] of Object.entries(AREA_BOUNDS)) {
@@ -127,14 +132,15 @@ export function Minimap() {
   const lake = t('map.lake');
   const games = t('map.games');
   const office = t('map.office');
+  const spa = t('map.spa');
   const area = usePresence((s) => s.area);
 
   useEffect(() => {
     const ctx = ground.current?.getContext('2d');
     if (!open || !ctx) return;
     ctx.clearRect(0, 0, W, H);
-    drawGround(ctx, { yard, tea, lake, games, office }, area);
-  }, [open, yard, tea, lake, games, office, area]);
+    drawGround(ctx, { yard, tea, lake, games, office, spa }, area);
+  }, [open, yard, tea, lake, games, office, spa, area]);
 
   useEffect(() => {
     if (!open) return;

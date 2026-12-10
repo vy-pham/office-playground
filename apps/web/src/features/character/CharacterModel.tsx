@@ -47,6 +47,8 @@ export interface CharacterMotion {
   speed: number;
   /** On a bench. */
   sitting?: boolean;
+  /** Lying in bed: eyes closed. */
+  sleeping?: boolean;
   /** A one-off animation (hug, kick…), timed from `start` (performance.now() / 1000). */
   action?: { kind: EmoteKind; start: number } | null;
   /** In the hands: a stick (held at the side), a cat (in both arms), a drink (at the chest). */
@@ -338,7 +340,7 @@ export function CharacterModel({
       b.until = t + 0.12;
       b.next = t + 2.5 + Math.random() * 3;
     }
-    const map = t < b.until ? closed : open;
+    const map = t < b.until || m?.sleeping ? closed : open;
     if (faceMat.current && faceMat.current.map !== map) {
       faceMat.current.map = map;
       faceMat.current.needsUpdate = true;

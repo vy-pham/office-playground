@@ -3,10 +3,13 @@ import {
   AQUARIUMS,
   deskOfSeat,
   GAME_TABLES,
+  groupSeats,
   inReach,
   isDrink,
   isFocusSeat,
   isMeetingSeat,
+  seatGroup,
+  seatKind,
   TEA_TABLES,
   type TeapotView,
 } from '@playground/shared';
@@ -73,9 +76,19 @@ export function ActionPrompt({ room }: { room: string }) {
   const deskOwner = useDesks((s) => (desk ? s.desks[desk] : undefined));
   const selfId = useSession((s) => s.user?.id);
   const othersDesk = !!deskOwner && deskOwner.ownerId !== selfId;
-  const seatTaken = usePresence(
-    (s) => focus?.kind === 'seat' && Object.values(s.players).some((p) => p.seat === focus.id),
+  // Tubs and beds are shared: someone already in means asking them; full means no room.
+  const group = focus?.kind === 'seat' ? seatGroup(focus.id) : null;
+  const sharedKind = focus?.kind === 'seat' ? seatKind(focus.id) : null;
+  const groupIn = usePresence((s) =>
+    group ? Object.values(s.players).filter((p) => seatGroup(p.seat) === group).length : 0,
   );
+  const groupFull = !!group && groupIn >= groupSeats(group).length;
+  const seatTaken = usePresence(
+    (s) =>
+      focus?.kind === 'seat' && !group && Object.values(s.players).some((p) => p.seat === focus.id),
+  );
+  const mySeat = seated ? player.seat : null;
+  const inShared = seatKind(mySeat);
 
   // The table within reach (standing at it, or sitting on its bench) and its pot.
   const table =
@@ -156,6 +169,13 @@ export function ActionPrompt({ room }: { room: string }) {
       label: t('act.stopFishing'),
       onClick: () => act('line', 'stopFishing'),
     });
+  } else if (seated && (inShared === 'bath' || inShared === 'bed')) {
+    title = t(inShared === 'bath' ? 'spa.inTub' : 'spa.inBed');
+    choices.push({
+      key: 'F',
+      label: t(inShared === 'bath' ? 'spa.getOut' : 'spa.getUp'),
+      onClick: standUp,
+    });
   } else if (seated) {
     choices.push({ key: 'F', label: t('act.stand'), onClick: standUp });
     if (held) heldChoices(['1', '2']);
@@ -205,10 +225,24 @@ export function ActionPrompt({ room }: { room: string }) {
           ? t('focus.table')
           : meetingChair
             ? t('meeting.room')
-            : t(`thing.${focus.kind}` as MessageKey);
+            : sharedKind === 'bath'
+              ? t('thing.tub')
+              : sharedKind === 'bed'
+                ? t('thing.bed')
+                : t(`thing.${focus.kind}` as MessageKey);
     const actions = ACTIONS[focus.kind];
     const many = actions.length > 1;
-    if (othersDesk) note = t('desk.onlyOwner');
+    if (group && groupFull) note = t('spa.full');
+    else if (group) {
+      const bath = sharedKind === 'bath';
+      choices.push({
+        key: 'F',
+        label: t(
+          groupIn > 0 ? (bath ? 'spa.askBath' : 'spa.askBed') : bath ? 'spa.bathe' : 'spa.sleep',
+        ),
+        onClick: () => interactWith(focus.id, 'sit'),
+      });
+    } else if (othersDesk) note = t('desk.onlyOwner');
     else if (catOnSeat) note = t('act.catOnSeat');
     else if (seatTaken) note = t('act.seatTaken');
     else if (focus.kind === 'teatable') pourChoice('F');

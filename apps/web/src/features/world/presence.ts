@@ -34,6 +34,7 @@ import { api, useSession } from '../../stores/session';
 import { ACTION_POSE, type EmoteKind, REACTION_POSE } from '../character/poses';
 import { loadRoomInfo } from '../rooms/roomInfo';
 import { useRoute } from '../rooms/route';
+import { answered, asked, askGone, asking, clearAsks } from './asks';
 import { fishLocale, fishName, fortuneLevelName } from './fishNames';
 import { nowSeconds, pourFrom, shakeTree } from './fx';
 import { cancelRoute, player } from './input';
@@ -333,6 +334,7 @@ export function reclaimPresence() {
 }
 
 function reset(status: PresenceStatus) {
+  clearAsks();
   for (const id of remotes.keys()) removeAnchor(`p:${id}`);
   remotes.clear();
   clearTimeout(travelTimer);
@@ -416,6 +418,7 @@ function handle(msg: ServerMessage) {
         player.teleport = { x: you.x, z: you.z, facing: you.facing };
       }
       if (moved) {
+        clearAsks();
         // A new place: nothing of the old one carries over.
         cancelRoute();
         player.area = msg.area;
@@ -678,6 +681,18 @@ function handle(msg: ServerMessage) {
     case 'desks':
       usePresence.setState((s) => ({ desksVersion: s.desksVersion + 1 }));
       return;
+    case 'ask':
+      asked({ from: msg.from, name: msg.name, seat: msg.seat });
+      return;
+    case 'askGone':
+      askGone(msg.from);
+      return;
+    case 'asking':
+      asking(msg.seat, msg.name);
+      return;
+    case 'answered':
+      answered(msg.yes, msg.name, !!msg.expired);
+      return;
     case 'roomInfo':
       void loadRoomInfo(useRoute.getState().room);
       return;
@@ -861,6 +876,12 @@ export function gameOp(table: string, op: GameOp) {
 }
 
 /** Get up from the seat (once; the server's update moves us beside the bench). */
+/** Let someone who asked join us in our tub or bed, or not. */
+export function answerAsk(from: string, yes: boolean) {
+  askGone(from);
+  if (online()) socket?.send(JSON.stringify({ t: 'answer', from, yes }));
+}
+
 export function standUp() {
   if (!online() || !player.seat || player.standing) return;
   player.standing = true;

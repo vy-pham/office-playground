@@ -4,10 +4,13 @@ import { useEffect, useRef } from 'react';
 import type { Group, Mesh } from 'three';
 import { CharacterModel, type CharacterMotion } from '../character/CharacterModel';
 import { EMOTE_SECONDS } from '../character/poses';
+import { bodyPose, easeBody } from './body';
 import { nowSeconds } from './fx';
+import { player } from './input';
 import { setAnchor } from './labels';
 import { carryOf } from './Player';
 import { remotes, usePresence } from './presence';
+import { SwimRipple } from './props/Spa';
 import { setRendered } from './rendered';
 
 /** Everyone else in the courtyard. */
@@ -30,6 +33,8 @@ const SNAP_DISTANCE = 6;
 function RemotePlayer({ id, character }: { id: string; character: Character }) {
   const group = useRef<Group>(null);
   const motion = useRef<CharacterMotion>({ speed: 0 });
+  const inner = useRef<Group>(null);
+  const swimming = useRef(false);
   const shown = useRef<{ x: number; z: number; facing: number } | null>(null);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: rerun when the look changes
@@ -64,7 +69,11 @@ function RemotePlayer({ id, character }: { id: string; character: Character }) {
         : gap > 0.05
           ? gap * FOLLOW
           : 0;
-    motion.current.sitting = !!target.seat;
+    const body = bodyPose(player.area, target.seat, s);
+    easeBody(inner.current, body, dt);
+    swimming.current = body.wet && !target.seat;
+    motion.current.sitting = body.sitting;
+    motion.current.sleeping = body.sleeping;
     const emote = target.emote;
     if (emote && (target.speed > 0 || nowSeconds() - emote.start > EMOTE_SECONDS[emote.kind])) {
       target.emote = null;
@@ -75,17 +84,20 @@ function RemotePlayer({ id, character }: { id: string; character: Character }) {
     motion.current.fishing = !!target.fishing;
     motion.current.bite = !!target.fishing && Date.now() >= target.fishing.biteAt;
     motion.current.fishColor = target.fish ? FISH_INFO[target.fish.species].color : null;
-    motion.current.mood = target.away ? 'away' : target.status;
+    motion.current.mood = body.wet || body.lying ? null : target.away ? 'away' : target.status;
     setRendered(id, s.x, s.z, s.facing);
 
     group.current.position.set(s.x, 0, s.z);
     group.current.rotation.y = s.facing;
-    setAnchor(`p:${id}`, s.x, target.seat ? 1.85 : 2.1, s.z);
+    setAnchor(`p:${id}`, s.x, body.label, s.z);
   });
 
   return (
     <group ref={group}>
-      <CharacterModel character={character} motion={motion} />
+      <group ref={inner}>
+        <CharacterModel character={character} motion={motion} />
+      </group>
+      <SwimRipple on={swimming} />
     </group>
   );
 }
