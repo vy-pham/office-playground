@@ -1,0 +1,62 @@
+name: Deploy
+
+# Builds the web app and the server image on GitHub's runners (the VPS never builds), then ships
+# them to the VPS over SSH: the image via `docker save | docker load`, the web files via rsync.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+env:
+  API_URL: https://api-office.phamgiavy.com
+  APP_DIR: /opt/stack/apps/office
+  WEB_DIR: /var/www/office
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Build web
+        run: |
+          pnpm install --frozen-lockfile --filter @playground/web...
+          pnpm --filter @playground/web build
+        env:
+          VITE_API_URL: ${{ env.API_URL }}
+
+      - name: Build server image
+        run: docker build -f apps/server/Dockerfile -t office-server:latest .
+
+      - name: SSH setup
+        run: |
+          install -m 700 -d ~/.ssh
+          echo "${{ secrets.VPS_SSH_KEY }}" > ~/.ssh/id_ed25519
+          chmod 600 ~/.ssh/id_ed25519
+          echo "${{ secrets.VPS_KNOWN_HOSTS }}" > ~/.ssh/known_hosts
+
+      - name: Ship server image
+        run: docker save office-server:latest | gzip | ssh deploy@${{ secrets.VPS_HOST }} 'gunzip | docker load'
+
+      - name: Ship web
+        run: rsync -az --delete apps/web/dist/ deploy@${{ secrets.VPS_HOST }}:${{ env.WEB_DIR }}/
+
+      - name: Restart server
+        run: |
+          ssh deploy@${{ secrets.VPS_HOST }} "cd ${{ env.APP_DIR }} && docker compose up -d && docker image prune -f >/dev/null"
+          for i in $(seq 1 20); do
+            ssh deploy@${{ secrets.VPS_HOST }} 'curl -fsS http://127.0.0.1:4102/health' && exit 0
+            sleep 3
+          done
+          echo "server did not become healthy" && exit 1

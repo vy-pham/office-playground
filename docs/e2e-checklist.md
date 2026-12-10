@@ -133,3 +133,14 @@
   - 4 phòng; nằm giường thì nằm ngửa, nhắm mắt, nhãn tên thấp xuống.
   - Xin ngủ chung giống bồn tắm; "Dậy" (F) thì bước ra cạnh giường.
 - Không có lỗi console ở cả hai trình duyệt.
+
+## 16. Deploy trên VPS **[prod]**
+
+Prod chạy trên VPS DigitalOcean: web `https://office.phamgiavy.com`, API `https://api-office.phamgiavy.com` (Nginx + certbot, Postgres trong Docker). Push lên `main` thì workflow `Deploy` build trên GitHub rồi chép lên VPS.
+
+- Workflow `Deploy` xanh, bước "Restart server" thấy `/health` trả 200.
+- `https://api-office.phamgiavy.com/health` → 200; chứng chỉ HTTPS hợp lệ.
+- Mở `https://office.phamgiavy.com/r/<id>` trực tiếp (không qua trang chủ) → vào đúng phòng, không 404.
+- Đăng nhập bằng mã email → mail tới (SMTP Resend vẫn chạy).
+- **[2 người]** Hai người thấy nhau đi lại, chat được, và kết nối giữ được hơn 2 phút không bị ngắt (Nginx `proxy_read_timeout` cho WebSocket). Mở DevTools → Network → WS: không thấy kết nối lại liên tục.
+- Bị mời ra khỏi phòng (M21) vẫn nhận được tin `bye` qua Nginx.
