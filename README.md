@@ -1,30 +1,321 @@
 # Office Playground
 
-Không gian 3D low-poly trên trình duyệt (và app mobile) cho đồng nghiệp làm việc remote: tạo nhân vật, đi dạo trong khu vườn, ngồi uống trà, câu cá, trò chuyện.
+A cozy low-poly 3D world for remote teams, running in the browser and as an iOS/Android app. Make a chibi character, walk around a Vietnamese-style garden, have tea, go fishing, play folk board games, work at your own desk, join meetings, and talk by voice with the people standing near you.
 
-Hiện có: **đăng nhập / đăng ký bằng mã gửi qua email**, đặt tên hiển thị, **tạo nhân vật 3D** (da, mắt, lông mày, miệng, râu, tóc, trang phục, phụ kiện), **đi dạo trong sân chính** (click chuột trái để đi tới, tự tìm đường; giữ chuột phải để xoay/ngẩng camera; WASD / phím mũi tên, Shift chạy; chạm hoặc joystick trên điện thoại), **ngày/đêm theo giờ thật**, **nhiều người cùng lúc** (thấy nhau đi lại, chat và bong bóng lời nói, danh sách People), **tương tác với đồ vật** (ngồi ghế đá, bật/tắt đèn, ôm cây, nhặt lá, đá cây rơi táo), **phòng riêng** có mật khẩu và link mời, **sáu khu tách biệt** (sân chính, hiên trà, hồ sen, sân chơi, văn phòng, khu nghỉ: qua cổng là sang khu khác, chỉ thấy, chat và nói chuyện với người cùng khu; có thêm kênh chat cả phòng, bật/tắt được), **động vật** (chó nhặt cành cây, mèo nằm ghế, chim bay đậu ở sân; bể cá thủy sinh và mèo ở hiên trà; đàn vịt ở hồ sen), **trò chơi dân gian** ở sân chơi (ô ăn quan, cờ caro, cờ gánh cho 2 người; bầu cua cá cọp nhiều người bằng điểm chơi), **biểu cảm** (vẫy tay, vỗ tay, thả tim…: phím R), **bàn làm việc riêng** ở văn phòng (nhận bàn, bảng tên, bày đồ trang trí), **bàn tập trung** với pomodoro chung 25/5, **phòng họp** (trạng thái họp; có LiveKit thì gọi chung và chia sẻ màn hình lên màn hình 3D), **khu nghỉ** sau cổng chính (hồ bơi: đi xuống nước là bơi; nhà tắm có bồn nóng 2 và 4 người; 4 phòng ngủ giường đôi; bồn hoặc giường đã có người thì phải xin, người vào trước cho hoặc không), **Tết âm lịch** tự bật theo lịch (mai đào, câu đối, đèn lồng, pháo hoa giao thừa, nhận lì xì thành điểm chơi, xin chữ ông đồ), **trạng thái làm việc** (tập trung, họp, nghỉ, tự vắng mặt), **voice chat theo khu** (LiveKit: nghe người cùng khu, càng gần càng rõ), **app iOS/Android** (Capacitor, token trong Keychain/Keystore, thông báo đẩy khi được nhắc tên), song ngữ VI/EN. Lộ trình các phần tiếp theo ở [docs/roadmap.md](docs/roadmap.md).
+**Live demo:** https://office-playground-seven.vercel.app (sign in with a one-time code sent to your email; the free API server may need about a minute to wake up).
 
-## Cấu trúc
+![Main courtyard](docs/images/courtyard.jpg)
+
+- **Six areas:** courtyard, tea terrace, lotus lake, games yard, office and spa. Each area is its own realtime room.
+- **Realtime multiplayer:** movement, chat, emotes, animals and game state are all checked by the server.
+- **Day and night follow the real sky.** Lunar New Year (Tết) turns on by itself according to the lunar calendar.
+- **Proximity voice and screen sharing** through LiveKit.
+- **Mobile apps** built with Capacitor, with push notifications.
+- **Vietnamese and English** throughout.
+
+---
+
+## Contents
+
+- [Features](#features)
+  - [Character creator](#character-creator)
+  - [Moving around and the map](#moving-around-and-the-map)
+  - [Courtyard: objects and animals](#courtyard-objects-and-animals)
+  - [Tea terrace](#tea-terrace)
+  - [Lotus lake and fishing](#lotus-lake-and-fishing)
+  - [Games yard: Vietnamese folk games](#games-yard-vietnamese-folk-games)
+  - [Office: personal desks, focus table, meeting room](#office-personal-desks-focus-table-meeting-room)
+  - [Spa: pool, hot tubs, bedrooms](#spa-pool-hot-tubs-bedrooms)
+  - [Private rooms](#private-rooms)
+  - [Real day/night sky and Tết](#real-daynight-sky-and-tết)
+  - [Social features](#social-features)
+  - [Voice chat by area](#voice-chat-by-area)
+  - [Mobile](#mobile)
+- [Tech stack](#tech-stack)
+- [Architecture](#architecture)
+- [Running locally](#running-locally)
+- [Authentication](#authentication)
+- [Server configuration](#server-configuration)
+- [Deployment](#deployment)
+- [Mobile app build](#mobile-app-build)
+- [Roadmap](#roadmap)
+
+---
+
+## Features
+
+### Character creator
+
+![Character creator](docs/images/character.jpg)
+
+- **Built from primitives:** characters are made of basic three.js shapes, so there are no model files to load.
+- **Options:** skin, eyes, eyebrows, mouth, facial hair, hair style and colour, outfit and accessories.
+- **Faces:** drawn on a canvas texture; characters blink.
+- **Preview:** you can rotate it, and a **Randomise** button picks a random look.
+- **Saved on the server:** stored as JSONB and validated with zod. Changes appear for everyone at once.
+
+### Moving around and the map
+
+![Map](docs/images/map.jpg)
+
+**Getting around**
+- **Click to walk.** A* pathfinding runs on a 0.5 m grid, and the path is smoothed.
+- **Keyboard:** WASD or the arrow keys; hold Shift to run.
+- **Touch:** a joystick, plus one-finger rotate and pinch zoom.
+- **Mouse:** hold the right button to orbit the camera and look up.
+- **Collisions** slide along walls, and trees that block the camera fade out.
+
+**Map and areas**
+- Gates lead to other areas, with a fade and a title card.
+- The **map** (M) shows all six areas with everyone as a dot. Click anywhere to walk there, even in another area.
+- An **onboarding tour** (9 steps) teaches movement, objects, chat, emotes, the map, status and rooms. Each step finishes when you do the action.
+
+### Courtyard: objects and animals
+
+All interactions use one shared framework: data in `packages/shared/src/world/interactions.ts`, with range checks on the server. Press F or 1/2/3, or click the object.
+
+**Objects**
+- Sit on stone benches.
+- Switch the lanterns on and off for everyone.
+- Hug a tree, pick up a leaf, or kick a tree to drop an apple. The first player to grab the apple gets it.
+- Draw a daily fortune stick at the small altar (24 bilingual fortunes).
+- Pin notes on a shared notice board.
+- Check everyone's local time on the clock.
+
+**Animals** (simulated on the server at 10 Hz)
+- **Dog:** follows people and fetches sticks you throw.
+- **Cat:** naps on empty benches; pick it up or shoo it away to sit.
+- **Birds:** perch and peck, scatter when you come close, and flock to seed you scatter.
+- **Koi:** swim in the pond in sync on every client.
+
+### Tea terrace
+
+![Tea terrace](docs/images/tea.jpg)
+
+- **Tea:** brew a pot (it steeps for 8 seconds) and put it on the table. Anyone can pour from its 6 cups, even while seated.
+- **Coffee:** a phin filter drips for 20 seconds in your hand before you can drink.
+- **Sips:** you drink one sip at a time (3 sips for tea, 4 for coffee) and can put the cup down.
+- **Shared state:** the server tracks pots, cups, sips and cooling. A pot is cleared after 20 minutes.
+- **Also here:** aquariums where you can sprinkle food and the fish swim up, plus a resident cat.
+
+### Lotus lake and fishing
+
+![Lotus lake](docs/images/lake.jpg)
+
+**Fishing**
+- Cast at one of 4 spots, wait for the bobber to sink, then strike in time.
+- Rarer fish give you less time: from 1.2 s down to 0.65 s.
+- 8 species, each with a random weight.
+- Your **fish bag** is saved in the database. Release fish back into the lake when you stand near the water.
+- **Leaderboards:** each player's heaviest fish, and the most catches in the last 7 days.
+
+**Ducks:** throw bread from the basket and a mother duck and her ducklings swim over to eat it.
+
+### Games yard: Vietnamese folk games
+
+![Games yard](docs/images/games.jpg)
+
+- Four low tables. Each 3D board shows the real game in progress.
+- Anyone in the area can watch; sit at an empty seat to play.
+- Every move is validated on the server (`packages/shared/src/games/`).
+
+| Game                 | Rules                                                                                   |
+| -------------------- | --------------------------------------------------------------------------------------- |
+| **Ô ăn quan**        | Mancala-style sowing in either direction, chain captures, 10-point "mandarin" squares   |
+| **Cờ caro**          | Gomoku on a 15×15 board, five in a row wins                                             |
+| **Cờ gánh**          | 5×5 capture game: you capture by flanking or by blocking                                  |
+| **Bầu cua cá cọp**   | Multiplayer dice betting with play points: 100 per day, bets of 1/5/10, a daily scoreboard |
+
+### Office: personal desks, focus table, meeting room
+
+![Office](docs/images/office.jpg)
+
+**Personal desks**
+- Sit at a desk and **claim it**. It gets a brass name plate that everyone can see.
+- Decorate it with up to 3 items: plant, cactus, coffee, photo, lamp, books, rubber duck, globe.
+- Saved in Postgres.
+
+**Focus table**
+- A shared **pomodoro** of 25 minutes of focus and 5 minutes of break.
+- The tomato timer in the middle turns red during focus and green during breaks.
+- Your status switches to "Focusing" by itself, and a chime marks each phase change.
+
+**Meeting room**
+
+![Meeting room](docs/images/meeting.jpg)
+
+- Sitting down sets your status to "In a meeting".
+- With LiveKit configured, you can join the call and **share your screen onto the 3D display** for the whole area. Everyone gets a "View large" button.
+
+### Spa: pool, hot tubs, bedrooms
+
+![Spa](docs/images/spa.jpg)
+
+**Pool**
+
+![Swimming pool](docs/images/spa-pool.jpg)
+
+- Walk into the water to swim: only your head shows, with ripples around it.
+
+**Bath house**
+
+![Hot tub](docs/images/spa-tub.jpg)
+
+- Two wooden tubs for 2 people and a stone tub for 4, with steam.
+- Seated players sit chest-deep in the water.
+
+**Bedrooms**
+
+![Bedroom](docs/images/spa-bed.jpg)
+
+- Four rooms, each with a double bed.
+- Lying down puts your character on its back with its eyes closed.
+
+**Asking to join**
+
+![Asking to join](docs/images/spa-ask.jpg)
+
+- If a tub or bed already has someone in it, you have to **ask to join**.
+- The person who got in first sees an "Allow / Decline" dialog. The request expires after 30 seconds.
+- If that person leaves, the next person in decides.
+- The server keeps track of who arrived first and checks the free seat and the distance again on approval.
+- **Poses** (lying, soaking, swimming) are worked out from the seat and position, so every client sees the same thing.
+
+### Private rooms
+
+![Rooms](docs/images/rooms.jpg)
+
+- **Any room:** the shared room is open to everyone. Anyone can also create a private room with a password; each one is a full separate copy of the world.
+- **Invite links:** `/r/<id>#k=<code>` takes people straight in. Anyone who enters once becomes a member.
+- **Owner panel:**
+  - name and description;
+  - change the password;
+  - reissue the invite link (the old one stops working);
+  - see who is online;
+  - kick or ban people.
+
+### Real day/night sky and Tết
+
+![Night](docs/images/night.jpg)
+
+**Sky**
+- Sun and moon positions, moon phase, and sunrise and sunset times are calculated astronomically for the office location (Ho Chi Minh City by default).
+- Lighting and shadows follow the sun. At night you get moonlight, stars and glowing lanterns.
+- **Preview another time:** add `?time=18:30` or `?time=2026-12-24T21:00`. Add `&speed=600` to fast-forward.
+
+**Tết**
+
+![Tết fireworks](docs/images/tet.jpg)
+
+- Lunar New Year turns on by itself from 7 days before to the 9th day of the lunar year. A lunar table covers 2026–2036.
+- **Decorations:** apricot and peach blossoms, couplets, red lanterns and a banner.
+- **Greeting card:** counts down to Tết.
+- **New Year's Eve:** a 10-second countdown, then fireworks.
+- **Red envelopes (lì xì):** one per day, credited as play points.
+- **Calligraphy:** a calligrapher gives you one character per day (Phúc, Lộc, Thọ…) with its meaning.
+- **Preview:** `?time=2027-02-05T23:59:50`.
+
+### Social features
+
+**Chat**
+- Area chat, plus a room-wide channel you can switch on or off.
+- Speech bubbles appear over heads, and the server rate-limits spam.
+
+**People and presence**
+- A **People** list: click someone to walk to them.
+- Opening a new tab hands the session over from the old one.
+- Reloading puts you back where you were.
+
+**Emotes (R)**
+- Wave, clap, heart, laugh, thumbs up, celebrate.
+- Your character animates and an emoji floats up for everyone in the area.
+
+**Work status**
+- Options: Working, Focusing, In a meeting, Break, each with a note and an optional timer.
+- Status turns to Away by itself after 5 idle minutes.
+- Idle "Working" characters exercise on their own.
+
+**Other**
+- **Colleague bots:** optional server-side bots wander, sit, drink tea and chat so the shared room feels alive. They go through the same code paths as real players, so the server validates them too.
+- **Ambient sound:** generated with WebAudio. Birds and cicadas by day, crickets at night, water near the lake.
+
+### Voice chat by area
+
+- Built on **LiveKit**. Each area of each room is its own voice channel. The server issues mic-only tokens for the area you are standing in.
+- **Distance:** volume falls off from 3 m and goes silent at 14 m. Streams from people out of range are dropped to save bandwidth.
+- **Indicators:** mic on/off and a "speaking" ring on name tags and in the People list.
+
+### Mobile
+
+![Mobile](docs/images/mobile.jpg)
+
+**Mobile browser**
+- Joystick, swipe to orbit, pinch to zoom.
+- The toolbar scrolls when it is too wide, and the greeting card shrinks to fit.
+
+**Native app** (iOS/Android, built with Capacitor)
+- Refresh tokens are kept in the **Keychain / Keystore**.
+- **Push notifications** (FCM / APNs) when someone @mentions you or pins a note in your room.
+- Deep-link invites, Android back-button handling, and safe-area insets.
+
+---
+
+## Tech stack
+
+| Layer        | Technology                                                                                 |
+| ------------ | ------------------------------------------------------------------------------------------ |
+| Language     | TypeScript everywhere, pnpm monorepo                                                       |
+| Web client   | React 19, Vite, **React Three Fiber** + drei (three.js), Zustand, Tailwind CSS 4          |
+| Server       | Node.js, Express 5, **WebSocket (`ws`)** realtime hub with authoritative simulation       |
+| Data         | PostgreSQL + **Drizzle ORM** (PGlite embedded Postgres for dev/tests), migrations          |
+| Shared       | zod schemas, world layout, collision, pathfinding, game rules shared by client and server |
+| Auth         | Email one-time code, short-lived JWT access tokens, rotating refresh tokens               |
+| Voice/video  | LiveKit (spatial voice per area, screen share in the meeting room)                         |
+| Mobile       | Capacitor (iOS/Android), FCM HTTP v1 and APNs push                                         |
+| Quality      | Vitest, Playwright end-to-end checks, Biome lint/format, strict typecheck                  |
+| Hosting      | Vercel (web), Render (API), Neon (Postgres), Resend (email)                                |
+
+## Architecture
 
 ```
 apps/
-  server/    API: Node + Express 5, Drizzle ORM, PostgreSQL (PGlite khi không có Postgres)
-  web/       Vite + React 19 + Tailwind 4, React Three Fiber (3D)
+  server/    Express 5 API + WebSocket hub, Drizzle ORM, PostgreSQL (PGlite when no Postgres)
+  web/       Vite + React 19 + Tailwind 4, React Three Fiber scene, Capacitor iOS/Android
 packages/
-  shared/    Schema (zod), kiểu dữ liệu, bản đồ và va chạm dùng chung giữa client và server
-infra/       docker-compose: Postgres + Mailpit
-docs/        Lộ trình, ghi chú thiết kế
+  shared/    zod schemas, realtime protocol, world maps, collisions, interactions, game rules
+infra/       docker-compose: Postgres, Mailpit, LiveKit
+docs/        roadmap, e2e checklist, screenshots
 ```
 
-## Chạy ở máy local
+**The server is authoritative**
+- Each (room, area) pair is an in-memory `Room` on the server. It handles:
+  - movement limits;
+  - interaction range checks;
+  - animals, tea, fishing and pomodoro timers;
+  - board game rules;
+  - the ask-to-join flow.
+- The client only sends intents, such as `move`, `interact`, `say` or `answer`.
 
-Yêu cầu: Node ≥ 22.13, pnpm 10. Docker là tuỳ chọn.
+**Shared code**
+- `packages/shared` holds the world data (props, seats, gates, footprints) and the realtime protocol. Client and server use the same collision and validation code.
+
+**Protocol**
+- Messages are JSON over a single WebSocket at `/ws`, validated with zod. See `packages/shared/src/realtime.ts`.
+- Before closing a socket, the server sends a `bye` message with the close code, because some proxies drop close frames.
+
+**Persistence**
+- Postgres stores users, characters, status, rooms and bans, desks, catches, notes and push tokens.
+- Live world state stays in memory, so the server runs as a single instance.
+
+## Running locally
+
+Requirements: Node ≥ 22.13 and pnpm 10. Docker is optional.
 
 ```bash
 pnpm install
 ```
 
-**Cách 1: đầy đủ với Docker** (Postgres thật, email vào Mailpit)
+**Option 1: full setup with Docker** (real Postgres, email delivered to Mailpit)
 
 ```bash
 pnpm infra:up
@@ -33,116 +324,116 @@ pnpm dev
 ```
 
 - Web: http://localhost:5173
-- API: http://localhost:4000 (web gọi qua `/api`, Vite proxy sang)
-- Hộp thư Mailpit (xem mã đăng nhập): http://localhost:8025
+- API: http://localhost:4000 (the web app calls it through Vite's `/api` proxy)
+- Mailpit inbox, where the login codes arrive: http://localhost:8025
 
-**Cách 2: không cần Docker**
+**Option 2: no Docker**
 
 ```bash
 pnpm dev
 ```
 
-Server tự dùng PGlite (Postgres nhúng, dữ liệu nằm trong bộ nhớ và mất khi tắt) và **in mã đăng nhập ra log** của server. Muốn giữ dữ liệu thì đặt `PGLITE_DIR=.data/pglite`.
+- The server falls back to PGlite, an embedded Postgres that keeps data in memory, and **prints login codes to its log**.
+- To keep data between restarts, set `PGLITE_DIR=.data/pglite`.
 
-## Ngày và đêm
-
-Bầu trời chạy theo **giờ thật**: vị trí mặt trời, mặt trăng (cả pha trăng), giờ mọc/lặn được tính thiên văn cho một địa điểm chung của văn phòng (mặc định TP.HCM). Ánh sáng và bóng đổ theo hướng mặt trời; ban đêm là ánh trăng, sao và đèn lồng.
-
-- Đổi địa điểm: `VITE_WORLD_LATITUDE` / `VITE_WORLD_LONGITUDE` (trong `apps/web/.env`).
-- Xem thử giờ khác: thêm vào URL `?time=18:30` hoặc `?time=2026-12-24T21:00`; tua nhanh: `&speed=600` (10 phút trời mỗi giây).
-- Ngẩng lên ngắm trời: giữ chuột phải và kéo lên.
-
-## Lệnh thường dùng
-
-| Lệnh                           | Việc                                                      |
+| Command                        | What it does                                              |
 | ------------------------------ | --------------------------------------------------------- |
-| `pnpm dev`                     | Chạy API + web                                            |
-| `pnpm test`                    | Test (server dùng PGlite, không cần Docker)               |
-| `pnpm typecheck`               | Kiểm tra kiểu                                             |
+| `pnpm dev`                     | Run the API and the web app                               |
+| `pnpm test`                    | Tests (the server uses PGlite, no Docker needed)          |
+| `pnpm typecheck`               | Type check                                                |
 | `pnpm lint` / `pnpm format`    | Biome                                                     |
-| `pnpm build`                   | Build production                                          |
-| `pnpm db:generate`             | Sinh migration sau khi sửa `apps/server/src/db/schema.ts` |
-| `pnpm infra:up` / `infra:down` | Bật / tắt Postgres + Mailpit                              |
+| `pnpm build`                   | Production build                                          |
+| `pnpm db:generate`             | Generate a migration after editing `apps/server/src/db/schema.ts` |
+| `pnpm infra:up` / `infra:down` | Start / stop Postgres, Mailpit and LiveKit                |
 
-Migration tự chạy khi server khởi động.
+Migrations run automatically when the server starts. Manual end-to-end scenarios are listed in [docs/e2e-checklist.md](docs/e2e-checklist.md).
 
-## Đăng nhập hoạt động thế nào
+## Authentication
 
-1. `POST /auth/request-code { email }`: gửi mã 6 số, hết hạn sau 10 phút. Phải đợi 60 giây mới được gửi lại, mỗi email tối đa 5 mã/giờ. Câu trả lời luôn giống nhau dù email đã có tài khoản hay chưa.
-2. `POST /auth/verify { email, code }`: tạo tài khoản nếu chưa có, trả về `accessToken` (JWT, 15 phút) và `refreshToken` (30 ngày). Nhập sai 5 lần thì mã bị huỷ.
-3. Gọi API với `Authorization: Bearer <accessToken>`.
-4. `POST /auth/refresh { refreshToken }`: lấy cặp token mới, token cũ bị vô hiệu. Nếu một refresh token đã bị xoay mà vẫn được dùng lại, server thu hồi mọi phiên của user đó.
+**Login and tokens**
+
+1. `POST /auth/request-code { email }` sends a 6-digit code that expires in 10 minutes.
+   - You can ask for a new code every 60 seconds, and at most 5 per hour.
+   - The response is the same whether or not the account exists.
+2. `POST /auth/verify { email, code }` creates the account if needed and returns:
+   - an `accessToken` (JWT, valid for 15 minutes);
+   - a `refreshToken` (valid for 30 days).
+
+   Five wrong guesses cancel the code.
+3. Send API calls with `Authorization: Bearer <accessToken>`.
+4. `POST /auth/refresh { refreshToken }` rotates the pair. If an already-rotated refresh token is used again, the server revokes all of that user's sessions.
 5. `POST /auth/logout { refreshToken }`.
-6. `GET /me`, `PATCH /me { displayName?, locale? }`, `PUT /me/character { character }`, `PUT /me/status { kind, note?, minutes? }`.
-7. Phòng: `GET /rooms`, `POST /rooms { id, password }`, `POST /rooms/:id/join { password? | invite? }`, `GET /rooms/:id/invite`, `DELETE /rooms/:id`. Mật khẩu phòng lưu dạng scrypt; ai đã vào một lần (bằng mật khẩu hoặc link) thành thành viên.
-8. Voice: `GET /voice` → `{ enabled }`, `POST /rooms/:id/voice-token` → `{ url, token, room, area }` (token LiveKit cho khu đang đứng, chỉ thành viên phòng đang kết nối).
-9. Push (app mobile): `PUT /me/push-token { token, platform: 'android' | 'ios' }`, `DELETE /me/push-token { token }`.
-10. Realtime: mở WebSocket tới `/ws` rồi gửi `{ t: 'hello', token, room? }` trong 5 giây (phòng khác sân chính phải là thành viên). Mỗi khu là một room riêng trên server; `{ t: 'say', text, channel: 'room' }` gửi cho mọi khu của phòng (mặc định `'area'`); `{ t: 'travel', to }` khi đứng ở cổng để sang khu khác, `welcome.area` cho biết đang ở khu nào. Giao thức nằm ở `packages/shared/src/realtime.ts`.
 
-Mã đăng nhập được lưu dạng HMAC, refresh token dạng SHA-256. Access token chỉ nằm trong bộ nhớ. Refresh token: web giữ trong localStorage, app mobile giữ trong iOS Keychain / Android Keystore (`secureTokenStorage`).
+**Storage**
+- Login codes are stored as an HMAC and refresh tokens as SHA-256.
+- Access tokens live only in memory.
+- Refresh tokens are kept in localStorage on the web and in the Keychain / Keystore in the mobile apps.
 
-## Cấu hình server
+**Other endpoints**
+- Profile: `/me`, `/me/character`, `/me/status`, `/me/push-token`.
+- Rooms: `/rooms`, `/rooms/:id/join`, `/rooms/:id/invite`, `/rooms/:id/desks/:desk`.
+- Voice: `/rooms/:id/voice-token`.
 
-Xem [apps/server/.env.example](apps/server/.env.example). Khi `NODE_ENV=production` bắt buộc phải có `JWT_SECRET` (≥ 32 ký tự), `DATABASE_URL` và `SMTP_URL`.
+## Server configuration
 
-- `ALLOWED_EMAIL_DOMAINS=congty.com`: chỉ cho email công ty đăng nhập.
-- `SMTP_URL`: dùng được với mọi dịch vụ SMTP (Resend, SES, Google Workspace, Microsoft 365…).
-- `CORS_ORIGINS`: thêm `capacitor://localhost,https://localhost` để app iOS / Android gọi được API.
-- Push: `FCM_SERVICE_ACCOUNT` (Android), `APNS_KEY_ID`, `APNS_TEAM_ID`, `APNS_PRIVATE_KEY`, `APNS_BUNDLE_ID`, `APNS_PRODUCTION` (iOS). Xem phần "App mobile".
+See [apps/server/.env.example](apps/server/.env.example).
 
-## Deploy
+**Required in production** (`NODE_ENV=production`)
+- `JWT_SECRET` (at least 32 characters)
+- `DATABASE_URL`
+- `SMTP_URL`
 
-Web trên **Vercel**, API trên **Render**, database **Neon** (Postgres), email qua **Resend**. Mọi thứ đặt ở vùng Singapore / Tokyo.
+**Optional**
+- `ALLOWED_EMAIL_DOMAINS=company.com`: only allow company email addresses to sign in.
+- `CORS_ORIGINS`: add `capacitor://localhost,https://localhost` for the mobile apps.
+- `LIVEKIT_URL`, `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET`: turn on voice. Without them the Voice button is hidden.
+  - For development, `pnpm infra:up` starts LiveKit at `ws://localhost:7880` with key `devkey` and secret `secret`.
+- `BOTS`: number of colleague bots in the shared room. Default 10, `0` turns them off, maximum 30.
+- Push: `FCM_SERVICE_ACCOUNT` for Android; `APNS_KEY_ID`, `APNS_TEAM_ID`, `APNS_PRIVATE_KEY`, `APNS_BUNDLE_ID` and `APNS_PRODUCTION` for iOS.
 
-- **Vercel** (project root `apps/web`, cấu hình trong [apps/web/vercel.json](apps/web/vercel.json)): push lên `main` là deploy production, mỗi PR có link preview. Biến môi trường: `VITE_API_URL=https://<api>.onrender.com` (không có `/api`).
-- **Render** (web service, root là gốc repo):
-  - Build: `pnpm install --frozen-lockfile --prod=false && pnpm --filter @playground/server build`
-  - Start: `node apps/server/dist/main.js`
-  - Biến môi trường: `NODE_ENV=production`, `NODE_VERSION=24`, `TRUST_PROXY=1`, `MIGRATIONS_DIR=apps/server/drizzle`, `JWT_SECRET`, `DATABASE_URL` (Neon, kết nối trực tiếp, `sslmode=verify-full`), `SMTP_URL`, `MAIL_FROM`, `CORS_ORIGINS=https://<web>.vercel.app`.
-  - Migration tự chạy khi server khởi động. Chỉ chạy **1 instance** (phòng và bàn chơi nằm trong bộ nhớ).
-  - Gói Free ngủ sau 15 phút không có ai, lần mở đầu chờ khoảng 1 phút và người đang online bị ngắt.
-- **Resend**: domain gửi mail đã xác minh, API key chỉ có quyền gửi. Gói Free của Render chặn cổng SMTP 25/465/587, nên dùng cổng 2587: `SMTP_URL=smtp://resend:<API_KEY>@smtp.resend.com:2587`.
+## Deployment
 
-## Voice chat
+**Vercel (web)**
+- Project root is `apps/web`; see [apps/web/vercel.json](apps/web/vercel.json).
+- Every push to `main` deploys to production, and every PR gets a preview.
+- Set `VITE_API_URL=https://<api>.onrender.com`.
 
-Dùng **LiveKit**. Mỗi khu trong mỗi phòng của playground là một phòng LiveKit (`playground-<id>.<khu>`, ví dụ `playground-main.tea`); server chỉ phát token cho người vào được phòng đó, quyền phát chỉ là micro.
+**Render (API)**
+- Build: `pnpm install --frozen-lockfile --prod=false && pnpm --filter @playground/server build`
+- Start: `node apps/server/dist/main.js`
+- Environment variables:
+  - `NODE_ENV=production`, `NODE_VERSION=24`, `TRUST_PROXY=1`
+  - `MIGRATIONS_DIR=apps/server/drizzle`
+  - `JWT_SECRET`, `DATABASE_URL`, `SMTP_URL`, `MAIL_FROM`, `CORS_ORIGINS`
+- Run **one instance**, because the world state lives in memory.
 
-- Bấm **Voice** (hoặc phím **V**) để vào, mic bật sẵn; V bật/tắt mic; nút cạnh đó để rời. Không cho phép micro thì vẫn nghe được.
-- **Theo khu**: sân chính, hiên trà, hồ sen là các khu riêng, chỉ nghe người cùng khu. Qua cổng sang khu khác thì app tự vào kênh của khu mới, giữ nguyên trạng thái mic. Trong tầm 3 m nghe rõ, nhỏ dần, từ 14 m thì im (`packages/shared/src/voice.ts`).
-- Không nghe được ai thì app ngắt luồng âm thanh của người đó (sau 3 giây) để đỡ tốn băng thông; lại gần thì nối lại.
-- Trên đầu nhân vật và trong People: 🎙️ đang trong voice, 🔇 tắt mic, viền xanh khi đang nói.
-- Đổi phòng hoặc thoát thì tự rời voice.
+**Neon (Postgres)**
+- Use a direct connection with `sslmode=verify-full`.
 
-Cấu hình server: `LIVEKIT_URL` (địa chỉ cho client, `wss://…`), `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET`, tuỳ chọn `LIVEKIT_ROOM_PREFIX`. Không có thì nút Voice không hiện. Khi dev: `pnpm infra:up` có sẵn LiveKit (`LIVEKIT_URL=ws://localhost:7880`, key `devkey`, secret `secret`). Production dùng LiveKit Cloud hoặc tự host.
+**Resend (email)**
+- Render's free plan blocks SMTP ports 25, 465 and 587, so use port 2587: `smtp://resend:<API_KEY>@smtp.resend.com:2587`.
 
-**Bot đồng nghiệp:** server thả sẵn vài bot (tên có đuôi 🤖) đi dạo và dùng đồ vật trong phòng chung cho đỡ vắng. Biến `BOTS` đặt số bot (mặc định 10, `0` là tắt, tối đa 30).
-
-Token chỉ cấp cho kênh của khu mà người đó đang đứng (server biết qua kết nối realtime; chưa kết nối thì trả 403), nên người ở khu khác không nghe được.
-
-## App mobile (iOS / Android)
-
-App đóng gói chính web app bằng **Capacitor** (`apps/web/android`, `apps/web/ios`). Khác với bản web:
-
-- Refresh token nằm trong **Keychain** (iOS) / **Keystore** (Android). Android tắt Auto Backup để token không bị sao lưu.
-- **Thông báo đẩy**: khi bạn không ở trong playground mà có người viết `@Tên bạn` trong chat (ở sân chính hoặc phòng bạn vào được), hoặc có giấy mới ghim lên bảng ở phòng riêng của bạn. Mỗi phòng tối đa 1 thông báo nhắc tên mỗi 30 giây, 1 thông báo bảng ghim mỗi phút. Chạm vào thông báo thì mở đúng phòng đó.
-- Nút **Back** của Android đóng bảng / hộp thoại đang mở, rồi về phòng trước, rồi thu nhỏ app.
-- **Link mời** mở app: `officeplayground://r/<id>#k=<mã>`. Link chia sẻ trong app là địa chỉ web (`VITE_PUBLIC_URL`, mặc định là origin của API).
-- Giao diện chừa chỗ cho tai thỏ, thanh trạng thái, thanh home.
-
-**Build** (cần Android Studio cho Android; Xcode trên macOS cho iOS):
+## Mobile app build
 
 ```bash
 cd apps/web
-VITE_API_URL=https://play.congty.com/api VITE_PUSH=1 pnpm mobile:sync   # build web + chép vào android/ios
-pnpm android    # mở Android Studio
-pnpm ios        # mở Xcode
+VITE_API_URL=https://api.example.com VITE_PUSH=1 pnpm mobile:sync   # build web + copy into android/ios
+pnpm android    # open Android Studio
+pnpm ios        # open Xcode
 ```
 
-`VITE_API_URL` phải là địa chỉ https tuyệt đối của API. Thử trên điện thoại khi đang phát triển (live reload): `CAP_SERVER_URL=http://<IP máy>:5173 pnpm exec cap run android`. App id mặc định là `com.officeplayground.app`, đổi bằng `CAP_APP_ID` trước khi `cap sync` lần đầu.
+**Live reload on a device:**
 
-**Bật push** (`VITE_PUSH=1` khi build; không có thì app không xin quyền thông báo):
+```bash
+CAP_SERVER_URL=http://<LAN-IP>:5173 pnpm exec cap run android
+```
 
-- Android: tạo project Firebase, thêm app Android cùng app id, tải `google-services.json` vào `apps/web/android/app/` (không commit). Trên server đặt `FCM_SERVICE_ACCOUNT` = JSON service account (nguyên văn hoặc base64) có quyền Firebase Cloud Messaging. **Đừng build với `VITE_PUSH=1` khi chưa có `google-services.json`**: Android sẽ crash lúc đăng ký push.
-- iOS: trong Xcode bật capability **Push Notifications**. Tạo APNs Auth Key (.p8) ở Apple Developer, rồi trên server đặt `APNS_KEY_ID`, `APNS_TEAM_ID`, `APNS_PRIVATE_KEY` (nội dung file .p8, xuống dòng viết `
-`), `APNS_BUNDLE_ID` (= app id), `APNS_PRODUCTION=true` cho TestFlight / App Store (`false` khi chạy từ Xcode).
-- Server chưa cấu hình thì không gửi gì (khi dev, server ghi ra log thông báo nào lẽ ra đã được gửi).
+**App id:** `com.officeplayground.app` by default. To change it, set `CAP_APP_ID` before the first `cap sync`.
+
+**Push notifications**
+- **Android:** add `google-services.json` to `apps/web/android/app/`. Don't commit it. Don't build with `VITE_PUSH=1` without this file.
+- **iOS:** turn on the Push Notifications capability in Xcode, then set the APNs variables on the server.
+
+## Roadmap
+
+The milestone history, from M0 (auth) to M22 (spa), is in [docs/roadmap.md](docs/roadmap.md) (in Vietnamese).
